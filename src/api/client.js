@@ -2,7 +2,7 @@ import { TOK_KEY } from '../config/constants.js';
 
 const SUPABASE_URL = 'https://nrfxymnfmjhbsgpipvkb.supabase.co';
 const SUPABASE_ANON_KEY =
-  'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im5yZnh5bW5mbWpoYnNncGlwdmtiIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODI4ODk2OTQsImV4cCI6MjA5ODQ2NTY5NH0.cN-jTdPOLWKd9kNa1nNMENzHcY0_BftyYgPEbuVTWeo';
+  'sb_publishable_JM8qzaZsyxom_gWgt5vnuA_ww2H0q9r';
 const FN_LOGIN = SUPABASE_URL + '/functions/v1/sale_target-login';
 const FN_API = SUPABASE_URL + '/functions/v1/sale_target-api';
 
