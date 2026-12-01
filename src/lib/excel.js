@@ -1,4 +1,4 @@
-import { MONTHS, MONTH_LABELS, CURRENT_MONTH, HIEN_HET_HIEU_LUC, NO_MSET, isYtdMonth, duKienThang } from '../config/constants.js';
+import { MONTHS, MONTH_LABELS, CURRENT_MONTH, HIEN_HET_HIEU_LUC, NHAN_KD_DM, NO_MSET, isYtdMonth, duKienThang } from '../config/constants.js';
 import { quotaSanPham } from './quota.js';
 
 let _XLSX = null;
@@ -101,8 +101,8 @@ function _buildSumPSSheet(XLSX, wb, data, mode, base) {
     c += 5;
   }
   const qCols = HIEN_HET_HIEU_LUC
-    ? ['On hand', 'Upcoming', 'Hết hiệu lực', 'Tổng quota', 'TH YTD', 'Khả dụng', 'KD định mức']
-    : ['On hand', 'Upcoming', 'Tổng quota', 'TH YTD', 'Khả dụng', 'KD định mức'];
+    ? ['On hand', 'Upcoming', 'Hết hiệu lực', 'Tổng quota', 'TH YTD', 'Khả dụng', NHAN_KD_DM]
+    : ['On hand', 'Upcoming', 'Tổng quota', 'TH YTD', 'Khả dụng', NHAN_KD_DM];
   H1.push('Quota', ...qCols.slice(1).map(() => ''));
   H2.push(...qCols);
   merges.push({ s: { r: 0, c }, e: { r: 0, c: c + qCols.length - 1 } });
@@ -278,8 +278,8 @@ function _buildProdSheet(XLSX, wb, data, mode, base) {
     c += 5;
   }
   const qCols = HIEN_HET_HIEU_LUC
-    ? ['On hand', 'Upcoming', 'Hết hiệu lực', 'Tổng', 'TH YTD', 'Khả dụng', 'KD định mức']
-    : ['On hand', 'Upcoming', 'Tổng', 'TH YTD', 'Khả dụng', 'KD định mức'];
+    ? ['On hand', 'Upcoming', 'Hết hiệu lực', 'Tổng', 'TH YTD', 'Khả dụng', NHAN_KD_DM]
+    : ['On hand', 'Upcoming', 'Tổng', 'TH YTD', 'Khả dụng', NHAN_KD_DM];
   H1.push('Quota', ...qCols.slice(1).map(() => ''));
   H2.push(...qCols);
   merges.push({ s: { r: 0, c }, e: { r: 0, c: c + qCols.length - 1 } });
