@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { ChevronDown, ChevronRight, Filter } from './icons.jsx';
 import {
-  MONTHS, MONTH_LABELS, CURRENT_MONTH, OOP_CUST, MASK_MONEY, HIEN_HET_HIEU_LUC,
+  MONTHS, MONTH_LABELS, CURRENT_MONTH, OOP_CUST, MASK_MONEY, HIEN_HET_HIEU_LUC, NHAN_KD_DM,
   getCurIdx, isYtdMonth, duKienThang,
 } from '../config/constants.js';
 import { fmtTy3, moneyTy3, moneyPrice } from '../lib/format.js';
@@ -641,7 +641,7 @@ export function SummaryView({
           hand = quota thầu cũ + quota chính / BS đã tới tháng và còn hiệu lực (kể cả
           đợt hết hạn trong năm tài chính này); Upcoming = chưa tới tháng hoặc đợt chưa
           đủ tháng / hiệu lực; đợt hết hạn trước năm tài chính không tính; Khả dụng = On
-          hand − TH YTD; KD định mức = quota 1.4 + quota chính / BS × số tháng hiệu
+          hand − TH YTD; {NHAN_KD_DM} = quota 1.4 + quota chính / BS × số tháng hiệu
           lực (từ tháng thầu + 3) nằm trong năm tài chính / hiệu lực − TH YTD.
         </p>
       </div>
@@ -893,7 +893,7 @@ function SummaryHead() {
           title="Khả dụng định mức = quota 1.4 (thầu cũ) + phần quota thầu chính / BS dùng được trong năm tài chính (quota × số tháng hiệu lực trong năm / hiệu lực, hiệu lực tính từ tháng thầu + 3) − TH YTD. BV tư âm tính là 0."
           className={`px-2 py-1 text-right text-[9.5px] font-medium uppercase text-teal-700 border-r border-b border-slate-200 bg-teal-50/40 whitespace-nowrap`}
         >
-          KD định mức
+          {NHAN_KD_DM}
         </th>,
       )}
     </React.Fragment>

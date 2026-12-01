@@ -5,7 +5,7 @@
 |---|---|---|---|
 | 1.0 | Khởi tạo tài liệu | 2026-06-20 | Đỗ Hoàng Giang |
 | 1.1 | Cập nhật theo các thay đổi tới 2026-09-15: chuyển toàn bộ bảng sang schema `shared`; tách đợt thầu & quota thầu ra bảng riêng (nhập nhiều mức giá); giải trình chuyển sang log append-only; thêm tab "Lịch sử cập nhật" (audit log); nút "Đồng bộ thực hiện"; admin sửa được một số cột danh mục; product summary 5 cột quota; cột Mã SP; danh sách action & mô hình dữ liệu cập nhật lại | 2026-09-15 | Đỗ Hoàng Giang |
-| 1.2 | Cập nhật theo code tới commit 72a2161 (2026-11-19): frontend chuyển sang Vite + JSX; 8 tab (thêm Kiểm tra thông tin thầu, So sánh đơn giá, So sánh KH update); quota chỉ còn ở `quota_thau`/`dot_thau` (DROP 6 cột quota trên `sale_target`), khoá theo mã SP; liên kết quota ↔ hợp đồng; chia hoá đơn cho nhiều PS, loại trừ hoá đơn; bản chụp kế hoạch hằng tháng + khoá sửa sau hạn chót; cột Đánh giá dự kiến, KD định mức; manager được sửa; bảng riêng của app chuyển sang schema `app_sale`; phiên 2 giờ/tối đa 24 giờ, khoá đăng nhập; delta sync | 2026-11-20 | Đỗ Hoàng Giang |
+| 1.2 | Cập nhật theo code tới commit 72a2161 (2026-11-19): frontend chuyển sang Vite + JSX; 8 tab (thêm Kiểm tra thông tin thầu, So sánh đơn giá, So sánh KH update); quota chỉ còn ở `quota_thau`/`dot_thau` (DROP 6 cột quota trên `sale_target`), khoá theo mã SP; liên kết quota ↔ hợp đồng; chia hoá đơn cho nhiều PS, loại trừ hoá đơn; bản chụp kế hoạch hằng tháng + khoá sửa sau hạn chót; cột Đánh giá dự kiến, Khả dụng FY26 (khả dụng định mức); manager được sửa; bảng riêng của app chuyển sang schema `app_sale`; phiên 2 giờ/tối đa 24 giờ, khoá đăng nhập; delta sync | 2026-11-20 | Đỗ Hoàng Giang |
 
 ---
 
@@ -168,14 +168,14 @@ app_sale.hoa_don_bovattu                (hoá đơn thô, script ngoài repo n�
 
 ### 6.2 Tổng hợp theo PS
 - Phân cấp **Miền → PS → Khách hàng → Nhóm SP → Sản phẩm**, gập/mở; 2 chế độ **Doanh thu / Số lượng**.
-- Cột: Target đầu năm, DThu dự kiến, DThu dự kiến / Target, TH YTD, % TH YTD, KH còn lại, Chênh lệch, quota (On hand, Upcoming, Tổng, Khả dụng, KD định mức), CL tốc độ.
+- Cột: Target đầu năm, DThu dự kiến, DThu dự kiến / Target, TH YTD, % TH YTD, KH còn lại, Chênh lệch, quota (On hand, Upcoming, Tổng, Khả dụng, Khả dụng FY26 (khả dụng định mức)), CL tốc độ.
 - **Cột Đánh giá (chỉ admin):** §7.3. Bỏ BV tư và KH ngoài kế hoạch; cấp trên đếm theo màu.
 - **Xuất giải trình:** chọn tháng; theo PS × KH × nhóm SP, kèm DThu KH và TH YTD.
 - Xuất Excel giữ phân cấp; sheet SL có cột Đơn giá.
 
 ### 6.3 Tổng hợp theo Sản phẩm
 - Phân cấp **Miền → Nhóm SP → SP → KH**; 2 chế độ Doanh thu / Số lượng; Miền mở sẵn; nhóm SP sắp theo DThu update; bộ vật tư đứng trước vật tư lẻ.
-- Cột: SL KH update 12 tháng, rồi On hand, Upcoming, Tổng quota, TH YTD, Khả dụng, KD định mức; so TH với target năm.
+- Cột: SL KH update 12 tháng, rồi On hand, Upcoming, Tổng quota, TH YTD, Khả dụng, Khả dụng FY26 (khả dụng định mức); so TH với target năm.
 - Cột Hết HL đang ẩn (`HIEN_HET_HIEU_LUC = false` trong `src/config/constants.js`); phần hết hiệu lực trước đầu FY vẫn không vào tổng.
 
 ### 6.4 Cấu hình địa bàn
@@ -314,7 +314,7 @@ Mỗi việc có trạng thái (chưa xử lý / đang xử lý / bỏ qua kèm 
 | Tổng quota | On hand + Upcoming |
 | Khả dụng | On hand − TH YTD; BV tư âm tính là 0 ở mọi cấp |
 | Quota định mức | Quota 1.4 (100%) + quota chính/BS × số tháng hiệu lực rơi vào FY / hiệu lực |
-| KD định mức | Quota định mức − TH YTD |
+| Khả dụng FY26 (khả dụng định mức) | Quota định mức − TH YTD |
 | CL tốc độ | Tốc độ cần cho các tháng còn lại so với tốc độ TH YTD |
 | % Chênh lệch | Kế hoạch update so với kế hoạch đầu năm |
 

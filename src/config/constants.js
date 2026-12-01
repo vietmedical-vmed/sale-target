@@ -3,6 +3,11 @@ export const MONTHS = [
   '2026-10', '2026-11', '2026-12', '2027-01', '2027-02', '2027-03',
 ];
 
+// Mã năm tài chính suy từ tháng đầu ('2026-04' → 'FY26'), dùng cho nhãn cột.
+export const FY_LABEL = `FY${MONTHS[0].slice(2, 4)}`;
+// Cột khả dụng định mức (quota định mức − TH YTD).
+export const NHAN_KD_DM = `Khả dụng ${FY_LABEL}`;
+
 export const MONTH_LABELS = [
   'T4', 'T5', 'T6', 'T7', 'T8', 'T9', 'T10', 'T11', 'T12', 'T1', 'T2', 'T3',
 ];

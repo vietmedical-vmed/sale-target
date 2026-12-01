@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { Filter } from './icons.jsx';
 import {
-  MONTHS, MONTH_LABELS, CURRENT_MONTH, OOP_CUST, MASK_MONEY, isYtdMonth, duKienThang, HIEN_HET_HIEU_LUC,
+  MONTHS, MONTH_LABELS, CURRENT_MONTH, OOP_CUST, MASK_MONEY, isYtdMonth, duKienThang, HIEN_HET_HIEU_LUC, NHAN_KD_DM,
 } from '../config/constants.js';
 import { fmtInt, fmtTy3, moneyTy3, moneyPrice } from '../lib/format.js';
 import { inSel, planCustKeys, custInPlan, matchSearch } from '../lib/text.js';
@@ -655,7 +655,7 @@ export function ProductSummaryView({
                 <th key="qtot" className="px-2 py-1 text-right text-[9.5px] font-medium uppercase text-teal-700 border-b border-slate-200 bg-teal-50/40 whitespace-nowrap">Tổng</th>,
                 <th key="qth" className="px-2 py-1 text-right text-[9.5px] font-medium uppercase text-green-600 border-b border-slate-200 bg-teal-50/40 whitespace-nowrap">TH YTD</th>,
                 <th key="qkd" className="px-2 py-1 text-right text-[9.5px] font-medium uppercase text-teal-700 border-b border-slate-200 bg-teal-50/40 whitespace-nowrap">Khả dụng</th>,
-                <th key="qdm" title="Khả dụng định mức = quota 1.4 (thầu cũ) + phần quota thầu chính / BS dùng được trong năm tài chính (quota × số tháng hiệu lực trong năm / hiệu lực, hiệu lực tính từ tháng thầu + 3) − TH YTD. BV tư âm tính là 0." className="px-2 py-1 text-right text-[9.5px] font-medium uppercase text-teal-700 border-r border-b border-slate-200 bg-teal-50/40 whitespace-nowrap">KD định mức</th>,
+                <th key="qdm" title="Khả dụng định mức = quota 1.4 (thầu cũ) + phần quota thầu chính / BS dùng được trong năm tài chính (quota × số tháng hiệu lực trong năm / hiệu lực, hiệu lực tính từ tháng thầu + 3) − TH YTD. BV tư âm tính là 0." className="px-2 py-1 text-right text-[9.5px] font-medium uppercase text-teal-700 border-r border-b border-slate-200 bg-teal-50/40 whitespace-nowrap">{NHAN_KD_DM}</th>,
               )}
             </thead>
             <tbody>
