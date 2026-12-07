@@ -6,6 +6,7 @@
 | 1.0 | Khởi tạo tài liệu | 2026-06-20 | Đỗ Hoàng Giang |
 | 1.1 | Cập nhật theo các thay đổi tới 2026-09-15: chuyển toàn bộ bảng sang schema `shared`; tách đợt thầu & quota thầu ra bảng riêng (nhập nhiều mức giá); giải trình chuyển sang log append-only; thêm tab "Lịch sử cập nhật" (audit log); nút "Đồng bộ thực hiện"; admin sửa được một số cột danh mục; product summary 5 cột quota; cột Mã SP; danh sách action & mô hình dữ liệu cập nhật lại | 2026-09-15 | Đỗ Hoàng Giang |
 | 1.2 | Cập nhật theo code tới commit 72a2161 (2026-11-19): frontend chuyển sang Vite + JSX; 8 tab (thêm Kiểm tra thông tin thầu, So sánh đơn giá, So sánh KH update); quota chỉ còn ở `quota_thau`/`dot_thau` (DROP 6 cột quota trên `sale_target`), khoá theo mã SP; liên kết quota ↔ hợp đồng; chia hoá đơn cho nhiều PS, loại trừ hoá đơn; bản chụp kế hoạch hằng tháng + khoá sửa sau hạn chót; cột Đánh giá dự kiến, Khả dụng FY26 (khả dụng định mức); manager được sửa; bảng riêng của app chuyển sang schema `app_sale`; phiên 2 giờ/tối đa 24 giờ, khoá đăng nhập; delta sync | 2026-11-20 | Đỗ Hoàng Giang |
+| 1.3 | Thầu cũ (Quota 1.4) nhiều đợt: mỗi hợp đồng ký trước 1/4 một đợt + đợt chưa khớp HĐ, chỉ admin thêm/xoá đợt thầu cũ; popup quota hiện hợp đồng đã gắn; hết hạn đợt liên kết HĐ khớp tháng hết hạn HĐ; quota định mức của thầu cũ đã khớp HĐ tính theo phần hiệu lực còn lại trong FY (commit 88fdb2b) | 2026-12-07 | Đỗ Hoàng Giang |
 
 ---
 
@@ -158,7 +159,10 @@ app_sale.hoa_don_bovattu                (hoá đơn thô, script ngoài repo n�
 - Ô đang sửa có viền nhấn; ô chưa lưu tô màu hổ phách. Ô số parse chặt (`parseNumStrict`).
 - **Thêm khách hàng:** popup 2 bước (KH + PS, rồi SP đầu tiên). Không có ô Miền — suy từ PS (server `mienForPs()`). Kiểm trùng KH theo BU đang xem.
 - **Thêm sản phẩm:** popup chọn PS / Nhóm SP / Bộ vật tư; kiểu thêm *Vật tư riêng lẻ* hoặc *Cả bộ* (bộ "Vật tư riêng lẻ - …" luôn chọn từng vật tư); tick nhiều SP (sắp A→Z), mỗi SP có ô đơn giá, mỗi SP sinh 12 dòng. Đơn giá mặc định: CTTM theo `dm_vat_tu.don_gia_thau_moi`; vật tư lẻ gợi ý giá danh mục; còn lại giá đang dùng nhiều nhất trong kế hoạch. Form **không còn ô tháng thầu** (tháng thầu nằm ở đợt thầu).
-- **Đợt thầu & quota:** modal nhập nhiều đợt, nhiều mức giá, cả nhóm SP một lần; đợt mới lưu cùng quota; bắt buộc tháng thầu + hiệu lực cho mọi đợt.
+- **Đợt thầu & quota:** modal nhập nhiều đợt, nhiều mức giá, cả nhóm SP một lần; đợt mới lưu cùng quota; bắt buộc tháng thầu + hiệu lực cho mọi đợt thầu chính / bổ sung.
+  - **Thầu cũ (Quota 1.4) nhiều đợt:** mỗi hợp đồng ký trước 1/4 là một đợt thầu cũ (#1, #2… theo ngày ký), tháng thầu = tháng ký, hiệu lực tới tháng hết hạn HĐ. Phần quota chưa khớp HĐ là đợt cuối, để trống tháng/hiệu lực, ghi "chưa khớp HĐ". Modal có một cột cho mỗi đợt thầu cũ.
+  - Chỉ **admin** thêm (nút "+ Thầu cũ" / "+ đợt") hoặc xoá đợt thầu cũ; chỉ xoá được đợt đã hết quota. Vai trò khác sửa được tháng/hiệu lực và quota từng đợt.
+  - Popup quota và thanh đợt hiện hợp đồng đã gắn với từng đợt / từng dòng quota (`getHopDongNhom`).
 - **Giải trình:** nút trên dòng mở log append-only (`getGiaiTrinh`/`saveGiaiTrinh`).
 - **Lịch sử dòng:** nút trên thẻ SP mở lịch sử sửa của riêng SP đó (`getLichSuSanPham`).
 - **Ngoài kế hoạch:** khối riêng trên Chi tiết hiện thực hiện không khớp dòng kế hoạch nào.
@@ -217,7 +221,7 @@ Dòng thực hiện không khớp dòng kế hoạch nào (`ngoai_ke_hoach = tru
 
 ### 6.8 Kiểm tra thông tin thầu (admin, manager)
 Ba bước, mỗi bước ra danh sách việc cùng một dạng:
-1. **Đợt thiếu thông tin:** đợt thiếu tháng thầu hoặc hiệu lực, kèm tên KH và giá trị thầu.
+1. **Đợt thiếu thông tin:** đợt thiếu tháng thầu hoặc hiệu lực, kèm tên KH và giá trị thầu. Gồm cả đợt thầu cũ chưa khớp HĐ (nhãn "Thầu cũ đợt n" khi n > 1).
 2. **SP quota âm:** SP trên Chi tiết có on hand − TH YTD < 0, nhóm theo lý do; cột loại bệnh viện, giá trị quota khả dụng.
 3. **Quota ↔ hợp đồng:** khoá KH × SP không khớp (`kiem_tra_doi_chieu_hop_dong`), chia 7 nhóm nguyên nhân. Popup chi tiết cho:
    - Chuyển **Quota 1.4 → thầu chính** theo hợp đồng ký trong năm (tháng = tháng ký, hiệu lực tới hạn HĐ).
@@ -295,13 +299,17 @@ Mỗi việc có trạng thái (chưa xử lý / đang xử lý / bỏ qua kèm 
 
 **Quota ↔ hợp đồng**
 - `app_contract.contract_contracts`, `contract_items`, `contract_items_remaining_view` — app hợp đồng nạp; không có `updated_at`.
-- `app_sale.quota_hop_dong` (liên kết `tu_dong`/`tay`), `khoa_sp_alias`, `v_khoa_so_sanh_sp`, `v_hop_dong_dong`, `v_quota_lien_ket_hop_dong`, `v_quota_hop_dong_mo_coi`; hàm `quota_theo_khoa`, `hop_dong_theo_khoa`, `gan_quota_hop_dong_tu_dong`, `chay_gan_quota_hop_dong`, `chuyen_quota_theo_hop_dong`.
+- `app_sale.quota_hop_dong` (liên kết `tu_dong`/`tay`), `khoa_sp_alias`, `v_khoa_so_sanh_sp`, `v_hop_dong_dong`, `v_quota_lien_ket_hop_dong`, `v_quota_hop_dong_mo_coi`; hàm `quota_theo_khoa`, `hop_dong_theo_khoa`, `gan_quota_hop_dong_tu_dong`, `chay_gan_quota_hop_dong`, `chuyen_quota_theo_hop_dong`, `tach_dot_cu_theo_hop_dong`, `dien_dot_cu_tu_hop_dong`; RPC `get_quota_hop_dong_nhom` (liên kết theo nhóm SP cho popup).
+- `chay_gan_quota_hop_dong` (cron đêm + nút admin) chạy lần lượt: gắn quota ↔ HĐ → tách đợt thầu cũ theo HĐ (`tach_dot_cu_theo_hop_dong`: nhóm chỉ có thầu cũ đợt 1, chưa sửa tay; tách mỗi HĐ một đợt + đợt chưa khớp; log `quota_chuan_hoa_log` bước `tach_dot_cu_*`) → điền tháng/hiệu lực thầu cũ theo HĐ chính của từng đợt (`dien_dot_cu_tu_hop_dong`, không ghi đè đợt đã sửa tay).
 - `app_sale.kiem_tra_thau_xu_ly`, `kiem_tra_thau_snapshot` — trạng thái việc tab Kiểm tra thông tin thầu.
 
 ### 7.2 Quota thầu — quy tắc
 - Khoá quota: **KH × SP (theo mã) × PS × mức giá**. Nhóm SP, bộ vật tư chỉ là thuộc tính. Mã thiếu/"Chưa có" thì theo tên.
-- Loại: **Quota 1.4** (thầu cũ, ký trước 1/4), **thầu chính**, **thầu bổ sung**.
-- Hết hạn đợt (tháng cuối còn bán) = tháng thầu + 3 + hiệu lực − 1 (vd 2026-03, 24 tháng → 2028-05).
+- Loại: **Quota 1.4** (thầu cũ, ký trước 1/4), **thầu chính**, **thầu bổ sung**. Mỗi loại có thể nhiều đợt; thầu cũ mỗi HĐ một đợt (§6.1).
+- Quota 1.4 là số lượng **còn lại ở đầu FY**. Thầu cũ luôn tính đủ vào On hand; tháng/hiệu lực của đợt thầu cũ chỉ dùng cho hiển thị và quota định mức (§7.3).
+- Hết hạn đợt (tháng cuối còn bán):
+  - Đợt **đã liên kết HĐ** (`coHd`, `app_sale.v_dot_lien_ket_hop_dong`) = tháng thầu + hiệu lực − 1, với hiệu lực = tháng hết hạn HĐ − tháng ký + 1 (khớp đúng hạn HĐ).
+  - Đợt **chưa liên kết HĐ** = tháng thầu + 3 + hiệu lực − 1 (3 tháng chờ ký HĐ; vd 2026-03, 24 tháng → 2028-05).
 - Trạng thái đợt so với tháng hiện tại: **On hand** (đã tới tháng thầu và còn hiệu lực, hoặc hết hạn trong FY đang xem); **Upcoming** (chưa tới tháng thầu, hoặc thiếu tháng/hiệu lực); **Hết HL** (hết trước đầu FY — không vào on hand, không vào tổng).
 
 ### 7.3 Chỉ số & công thức
@@ -313,7 +321,7 @@ Mỗi việc có trạng thái (chưa xử lý / đang xử lý / bỏ qua kèm 
 | DThu dự kiến | Thực hiện các tháng đã qua (`dtAct`) + max(thực hiện, KH update × đơn giá) tháng hiện tại + KH update × đơn giá các tháng sau (`duKienThang`) |
 | Tổng quota | On hand + Upcoming |
 | Khả dụng | On hand − TH YTD; BV tư âm tính là 0 ở mọi cấp |
-| Quota định mức | Quota 1.4 (100%) + quota chính/BS × số tháng hiệu lực rơi vào FY / hiệu lực |
+| Quota định mức | Quota 1.4 + quota chính/BS × số tháng hiệu lực rơi vào FY / hiệu lực (`tyLeDinhMucDot`). Quota 1.4: đợt **đã khớp HĐ** = SL × số tháng hiệu lực rơi vào FY / số tháng hiệu lực còn lại tính từ max(đầu FY, tháng thầu) tới hạn HĐ (`tyLeDinhMucCu`; HĐ hết hạn trong FY = 100%, hết trước đầu FY = 0); đợt **chưa khớp HĐ** = 100%. Vd ký 2025-01, 30 tháng → hết 2027-06: từ 2026-04 còn 15 tháng, 12 tháng trong FY26 → 12/15 |
 | Khả dụng FY26 (khả dụng định mức) | Quota định mức − TH YTD |
 | CL tốc độ | Tốc độ cần cho các tháng còn lại so với tốc độ TH YTD |
 | % Chênh lệch | Kế hoạch update so với kế hoạch đầu năm |
@@ -342,7 +350,7 @@ Cờ phụ: dồn cuối năm (tốc độ cần > 1,3 × tốc độ TH YTD); �
 6. **Sản phẩm mới** gắn `bu` của người tạo, SL đầu năm = 0, SL thực hiện = 0.
 7. **Phạm vi quyền khoá phía server**; quyền đọc lại từ `shared.users` mỗi request.
 8. **Địa bàn**: không tự đổi kế hoạch — phải chủ động "Áp"; mỗi bản chỉ ghi vào tháng trong khoảng hiệu lực; đổi PS giữa năm = đóng bản cũ + mở bản mới; không được có khoảng trống.
-9. **Quota chỉ ở `quota_thau`/`dot_thau`**; bắt buộc tháng thầu + hiệu lực; quota > 0 không vào đợt thiếu thông tin.
+9. **Quota chỉ ở `quota_thau`/`dot_thau`**; bắt buộc tháng thầu + hiệu lực; quota > 0 không vào đợt thiếu thông tin. Ngoại lệ: thầu cũ nhập được quota dù đợt chưa có tháng/hiệu lực (đợt chưa khớp HĐ), và chỉ admin thêm/xoá đợt thầu cũ.
 10. **Đơn giá CTTM FY26** = `dm_vat_tu.don_gia_thau_moi` (giữ VAT).
 11. **Đổi tên SP theo danh mục**: trigger hoá đơn lấy SP theo `dm_vat_tu` (`ma_bravo` + nhóm); kế hoạch THNS & CSVT đã ánh xạ sang danh mục mới (28/10).
 12. **Admin sửa giá không tính vào chênh** giữa các bản chụp (§6.10).
@@ -443,7 +451,7 @@ Nguồn ngoài   : script Python ngoài repo nạp hoá đơn, phiếu SV, số 
 - **bu**: business unit / Team.
 - **Quota 1.4**: quota thầu cũ, hợp đồng ký trước 1/4 của FY.
 - **On hand / Upcoming**: quota đợt đã tới / chưa tới tháng thầu.
-- **Quota định mức**: phần quota dùng được trong FY (§7.3).
+- **Quota định mức**: phần quota dùng được trong FY (§7.3); thầu cũ đã khớp HĐ chỉ tính phần hiệu lực còn lại rơi vào FY.
 - **YTD**: luỹ kế từ đầu năm tới tháng hiện tại.
 - **OOP**: thực hiện ngoài kế hoạch.
 - **BV tư**: bệnh viện tư — không cần thầu, khả dụng âm tính là 0, không đánh giá.
@@ -454,7 +462,7 @@ Nguồn ngoài   : script Python ngoài repo nạp hoá đơn, phiếu SV, số 
 ### 13.3 Danh sách action API (`sale_target-api`)
 - **Chung:** `ping` · `refreshToken` · `getData` · `getRev` · `getChanges` · `getCatalog` · `getCustomers` · `getPs` · `getAppConfig`
 - **Kế hoạch:** `updateCells` · `addProduct` · `addProducts` · `ensureMonthRow` · `deleteProduct` · `deleteCustomer` · `getGiaiTrinh` · `getGiaiTrinhThang` · `saveGiaiTrinh`
-- **Quota:** `getQuotaThau` · `saveDotThau` · `deleteDotThau` · `saveQuotaThau` · `exportQuotaThau` · `ganQuotaHopDong` · `getQuotaChoDuyet` · `duyetQuotaThau` · `duyetDotThau` (3 action cuối không còn dùng)
+- **Quota:** `getQuotaThau` · `saveDotThau` · `deleteDotThau` · `saveQuotaThau` · `exportQuotaThau` · `ganQuotaHopDong` · `getHopDongNhom` · `getQuotaChoDuyet` · `duyetQuotaThau` · `duyetDotThau` (3 action cuối không còn dùng)
 - **Kiểm tra thông tin thầu:** `ktGetTrangThai` · `ktCapNhatXuLy` · `ktLuuSnapshot` · `ktDoiChieuHopDong` · `ktGoiYDot` · `ktHopDongTheoSanPham` · `ktChiTietKhoa` · `ktGanTay` · `ktBoGanTay` · `ktThemAlias` · `ktChuyenTheoHd`
 - **Địa bàn & PS:** `getDiaBan` · `saveDiaBan` · `chuyenDiaBan` · `dopChongLan` · `deleteDiaBan` · `savePs`
 - **Thực hiện & hoá đơn:** `getOop` · `syncThucHien` · `syncJobStatus` · `suaPsHoaDon` · `suaPsHoaDonBulk` · `getHoaDonLoaiTru` · `timHoaDon` · `luuHoaDonLoaiTru` · `xoaHoaDonLoaiTru`
