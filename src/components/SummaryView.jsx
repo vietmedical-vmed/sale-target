@@ -890,7 +890,7 @@ function SummaryHead() {
         </th>,
         <th
           key="qqdm"
-          title="Khả dụng định mức = quota 1.4 (thầu cũ) + phần quota thầu chính / BS dùng được trong năm tài chính (quota × số tháng hiệu lực trong năm / hiệu lực, hiệu lực tính từ tháng thầu + 3) − TH YTD. BV tư âm tính là 0."
+          title="Khả dụng định mức = quota 1.4 (thầu cũ: đợt đã khớp HĐ lấy quota × số tháng hiệu lực trong năm / số tháng hiệu lực còn lại từ đầu năm; chưa khớp HĐ tính đủ) + phần quota thầu chính / BS dùng được trong năm tài chính (quota × số tháng hiệu lực trong năm / hiệu lực; chưa liên kết HĐ thì hiệu lực tính từ tháng thầu + 3) − TH YTD. BV tư âm tính là 0."
           className={`px-2 py-1 text-right text-[9.5px] font-medium uppercase text-teal-700 border-r border-b border-slate-200 bg-teal-50/40 whitespace-nowrap`}
         >
           {NHAN_KD_DM}

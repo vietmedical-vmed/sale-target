@@ -52,11 +52,29 @@ export function tyLeDinhMucDot(thang, hieuLuc, fyStart = MONTHS[0], fyEnd = MONT
   return den < tu ? 0 : (den - tu + 1) / hl;
 }
 
+// Tỷ lệ định mức của 1 đợt thầu cũ (quota 1.4) ĐÃ liên kết HĐ (coHd). Quota 1.4 là số
+// còn lại ở đầu năm tài chính, bán đều từ đầu năm (hoặc tháng thầu nếu muộn hơn) tới
+// tháng hết hạn theo HĐ = tháng thầu + hiệu lực − 1 (chốt 21/10, 07/12). Tỷ lệ = số
+// tháng còn hiệu lực rơi vào năm tài chính / số tháng hiệu lực còn lại tính từ đầu năm.
+// HĐ hết hạn trong năm → 1; hết hạn trước đầu năm → 0; thiếu tháng / hiệu lực → 1
+// (coi như chưa khớp HĐ, tính đủ). Vd 2025-01, 30 tháng → hết 2027-06, từ 2026-04 còn
+// 15 tháng, 12 tháng trong FY26 → 12/15.
+export function tyLeDinhMucCu(thang, hieuLuc, fyStart = MONTHS[0], fyEnd = MONTHS[MONTHS.length - 1]) {
+  const het = hetHanDot(thang, hieuLuc, true);
+  if (!het) return 1;
+  const tu = Math.max(thangSo(thang), thangSo(fyStart));
+  const cuoi = thangSo(het);
+  if (cuoi < tu) return 0;
+  const den = Math.min(cuoi, thangSo(fyEnd));
+  return den < tu ? 0 : (den - tu + 1) / (cuoi - tu + 1);
+}
+
 // Gắn quota on-hand / upcoming (số lượng) vào từng dòng cho 2 màn tổng hợp:
 // r._qOnHand, r._qUp, r._qHet (hết hiệu lực trước năm tài chính, không vào tổng). Cộng mọi dòng của
 // 1 sản phẩm là ra quota của sản phẩm đó.
-// r._qDinhMuc = quota định mức: quota 1.4 (thầu cũ, tính đủ) + phần quota thầu
-// chính / bổ sung rơi vào năm tài chính (tyLeDinhMucDot), không phụ thuộc tháng hiện tại.
+// r._qDinhMuc = quota định mức: quota 1.4 (thầu cũ) + phần quota thầu chính / bổ sung rơi
+// vào năm tài chính (tyLeDinhMucDot), không phụ thuộc tháng hiện tại. Thầu cũ: đợt đã
+// liên kết HĐ lấy phần hiệu lực còn lại trong năm (tyLeDinhMucCu), đợt chưa khớp HĐ tính đủ.
 // r._qCu = riêng quota 1.4 (thầu cũ), dùng cho cờ độ tin cậy của đánh giá dự kiến.
 // Màn tổng hợp hiện KD định mức = quota định mức − TH YTD (BV tư âm tính là 0).
 //
@@ -79,8 +97,9 @@ export function ganQuotaTheoDot(rows, dots, quotas, curMonth) {
     const o = quotaTheoGia.get(k);
     const n = Number(q.qty) || 0;
     if (q.loai === 'cu') {
+      const d = thangDot.get(gk)?.get(`cu|${q.dot}`);
       o.onHand += n;
-      o.dinhMuc += n;
+      o.dinhMuc += d && d.coHd ? n * tyLeDinhMucCu(d.thang, d.hieuLuc) : n;
       o.cu += n;
     } else {
       const d = thangDot.get(gk)?.get(`${q.loai}|${q.dot}`);

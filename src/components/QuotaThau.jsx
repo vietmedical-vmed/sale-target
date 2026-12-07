@@ -244,7 +244,7 @@ export function DotThauPanel({ fy, ps, custId, grp, locked, onThemDot }) {
   const chinh = cua('chinh');
   const bs = cua('bo_sung');
   // Thầu cũ: mỗi HĐ ký trước năm 1 đợt + đợt chưa khớp HĐ (tháng / hiệu lực trống). Tháng /
-  // hiệu lực chỉ để hiển thị: quota thầu cũ vẫn tính đủ vào on hand. Đợt có quota mà chưa có
+  // hiệu lực không đổi on hand (tính đủ); định mức thì đợt đã khớp HĐ lấy phần hiệu lực còn lại. Đợt có quota mà chưa có
   // dòng đợt (quota mới nhập, chưa qua lần tự điền đêm) vẫn hiện để điền.
   const dotsCu = dotsThauCu(all, ctx.quotasByGroup?.get(grpKey(fy, ps, custId, grp)));
   const isAdmin = !!ctx.isAdmin;
@@ -712,7 +712,7 @@ export function QuotaThauModal({
                       </div>
                     )}
                     {c.chuaKhop && (
-                      <div className="text-[10px] font-normal text-amber-600" title="Phần quota thầu cũ chưa khớp được với hợp đồng nào — vẫn tính đủ vào on hand / định mức">
+                      <div className="text-[10px] font-normal text-amber-600" title="Phần quota thầu cũ chưa khớp được với hợp đồng nào — vẫn tính đủ vào on hand và định mức">
                         chưa khớp HĐ
                       </div>
                     )}

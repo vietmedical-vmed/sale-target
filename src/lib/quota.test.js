@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { sanPhamAmQuota, buKhaDungBvTu, tyLeDinhMucDot, ganQuotaTheoDot, hetHanDot } from "./quota.js";
+import { sanPhamAmQuota, buKhaDungBvTu, tyLeDinhMucDot, tyLeDinhMucCu, ganQuotaTheoDot, hetHanDot } from "./quota.js";
 import { MONTHS } from "../config/constants.js";
 
 const prodKey = (fy, ps, custId, grp, mset, prod) =>
@@ -170,5 +170,32 @@ describe("ganQuotaTheoDot _qDinhMuc", () => {
     const out = ganQuotaTheoDot(rows, dots, quotas, MONTHS[7]);
     expect(out[0]._qDinhMuc).toBeCloseTo(30 + 40);
     expect(out[1]._qDinhMuc).toBe(0);
+  });
+});
+
+describe("tyLeDinhMucCu", () => {
+  it("prorates linked old tenders over the validity left at FY start", () => {
+    expect(tyLeDinhMucCu("2025-01", 30)).toBeCloseTo(12 / 15); // hết 2027-06
+    expect(tyLeDinhMucCu("2024-09", 24)).toBe(1); // hết 2026-08, trong FY
+    expect(tyLeDinhMucCu("2024-01", 24)).toBe(0); // hết 2025-12, trước FY
+    expect(tyLeDinhMucCu("2026-01", 24)).toBeCloseTo(12 / 21); // hết 2027-12
+    expect(tyLeDinhMucCu("", 24)).toBe(1);
+  });
+  it("applies only to cu rounds linked to a contract", () => {
+    const k = { fy: "FY26", ps: "PS A", custId: "KH1", grp: "G", mset: "M", prod: "SP1", price: 100 };
+    const dots = [
+      { ...k, loai: "cu", dot: 1, thang: "2025-01", thoiGian: 30, coHd: true },
+      { ...k, loai: "cu", dot: 2, thang: "2025-01", thoiGian: 30, coHd: false },
+      { ...k, loai: "cu", dot: 3, thang: "", thoiGian: null, coHd: false },
+    ];
+    const quotas = [
+      { ...k, loai: "cu", dot: 1, qty: 150 },
+      { ...k, loai: "cu", dot: 2, qty: 20 },
+      { ...k, loai: "cu", dot: 3, qty: 10 },
+    ];
+    const out = ganQuotaTheoDot([{ ...k, mo: MONTHS[0] }], dots, quotas, MONTHS[7]);
+    expect(out[0]._qDinhMuc).toBeCloseTo(120 + 20 + 10);
+    expect(out[0]._qOnHand).toBe(180);
+    expect(out[0]._qCu).toBe(180);
   });
 });
