@@ -625,6 +625,8 @@ Deno.serve(async (req) => {
       if (!payload.fy || !payload.ps || !payload.loai || !Number.isFinite(dot)) {
         return json({ ok: false, error: "thieu_tham_so" }, 400);
       }
+      // Đợt thầu cũ: chỉ admin xoá, và chỉ khi đợt đã hết quota (RPC kiểm).
+      if (payload.loai === "cu" && sess.r !== "admin") return json({ ok: false, error: "forbidden" }, 403);
       const { data, error } = await db.rpc("delete_dot_thau", {
         p_fy: payload.fy, p_ps_row: payload.ps,
         p_cust: payload.custId ?? "", p_grp: payload.grp ?? "",
@@ -632,10 +634,10 @@ Deno.serve(async (req) => {
         ...scopeParams(sess),
       });
       if (error) {
-        if (String(error.message || "").includes("out_of_scope")) {
-          return json({ ok: false, error: "forbidden_rows" }, 403);
-        }
-        throw new Error(error.message);
+        const msg = String(error.message || "");
+        if (msg.includes("out_of_scope")) return json({ ok: false, error: "forbidden_rows" }, 403);
+        if (msg.includes("dot_cu_con_quota")) return json({ ok: false, error: msg.replace(/^.*dot_cu_con_quota:\s*/, "") }, 400);
+        throw new Error(msg);
       }
       await writeAuditLog(db, sess, "deleteDotThau", Number(data) || 0, {
         fy: payload.fy, ps: payload.ps, custId: payload.custId ?? "",
@@ -651,6 +653,10 @@ Deno.serve(async (req) => {
       // hiệu lực và quota > 0).
       const dots = Array.isArray(payload.dots) ? payload.dots : [];
       if (!rows.length) return json({ ok: false, error: "no_rows" }, 400);
+      // Thêm đợt thầu cũ: chỉ admin (người khác chỉ sửa quota / tháng / hiệu lực của đợt có sẵn).
+      if (sess.r !== "admin" && dots.some((d: Record<string, unknown>) => d && d.loai === "cu")) {
+        return json({ ok: false, error: "forbidden" }, 403);
+      }
       const { data, error } = await db.rpc("luu_quota_thau", {
         p_dots: dots, p_rows: rows, ...scopeParams(sess), p_actor: sess.u,
       });
