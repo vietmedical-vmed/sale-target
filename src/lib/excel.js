@@ -1,5 +1,5 @@
 import { MONTHS, MONTH_LABELS, CURRENT_MONTH, HIEN_HET_HIEU_LUC, NHAN_KD_DM, NO_MSET, isYtdMonth, duKienThang } from '../config/constants.js';
-import { quotaSanPham } from './quota.js';
+import { quotaSanPham, banTheoThang } from './quota.js';
 
 let _XLSX = null;
 export async function loadXLSX() {
@@ -495,7 +495,10 @@ export async function exportChiTietKeHoach(tree, quota) {
       for (const p of g.products) {
         const allRows = p.monthly.flatMap((cell) => cell.rows);
         const anchor = allRows[0] || null;
-        const q = quota ? quotaSanPham(quota.dotsByGroup, quota.quotasByProduct, anchor, p.mset, p.product, CURRENT_MONTH) : null;
+        const q = quota
+          ? quotaSanPham(quota.dotsByGroup, quota.quotasByProduct, anchor, p.mset, p.product, CURRENT_MONTH,
+              banTheoThang(allRows, anchor?.price))
+          : null;
         let ytd = 0, dtBase = 0, dtUpd = 0, dtThYtd = 0, slDn = 0, slUpd = 0;
         const dn = [], upd = [];
         p.monthly.forEach((cell, i) => {
