@@ -33,6 +33,7 @@ export function nhomLyDoAm(lyDo) {
   if (s.startsWith('Quota đang nhập ở giá khác')) return 'Quota nhập ở mức giá khác';
   if (s.startsWith('Còn ')) return 'Đợt chưa tới tháng thầu / thiếu thông tin';
   if (s === 'Chưa nhập quota') return 'Chưa nhập quota';
+  if (s.startsWith('Hết hạn chưa bán')) return 'Quota hết hạn chưa bán';
   return 'Quota nhỏ hơn thực hiện';
 }
 

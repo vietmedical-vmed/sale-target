@@ -6,7 +6,7 @@ import { Modal } from './Modal.jsx';
 import { ProductGroupSection } from './ProductGroupSection.jsx';
 import { ProductPickerForm } from './AddProduct.jsx';
 import { QuotaThauCtx, grpKey, prodKey } from './QuotaThau.jsx';
-import { trangThaiDot } from '../lib/quota.js';
+import { trangThaiDot, quotaHetHanChuaBan, banTheoThang } from '../lib/quota.js';
 import { OopBlock, OopChip } from './OopBlock.jsx';
 import { LoaiBvTag } from './LoaiBvTag.jsx';
 
@@ -85,9 +85,11 @@ export const CustomerCard = React.memo(function CustomerCard({
               prodKey(grpFy, g.ps, custId || '', g.name, p.mset, p.product),
             ) || []).filter((q) => (Number(q.price) || 0) === (Number(p.pPrice) || 0))
           : [];
+        // Quota hết hạn trong năm mà chưa bán: bớt khỏi on hand (giống quotaSanPham).
+        const matSp = quotaHetHanChuaBan(quotaSp, dotCuaNhom, banTheoThang(allR, p.pPrice), CURRENT_MONTH);
         {
           for (const q of quotaSp) {
-            const n = Number(q.qty) || 0;
+            const n = (Number(q.qty) || 0) - (matSp.get(q)?.onHand || 0);
             if (q.loai === 'cu') { pOnHand += n; }
             else {
               const d = dotCuaNhom.get(`${q.loai}|${q.dot}`);

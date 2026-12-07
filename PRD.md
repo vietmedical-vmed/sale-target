@@ -7,6 +7,7 @@
 | 1.1 | Cập nhật theo các thay đổi tới 2026-09-15: chuyển toàn bộ bảng sang schema `shared`; tách đợt thầu & quota thầu ra bảng riêng (nhập nhiều mức giá); giải trình chuyển sang log append-only; thêm tab "Lịch sử cập nhật" (audit log); nút "Đồng bộ thực hiện"; admin sửa được một số cột danh mục; product summary 5 cột quota; cột Mã SP; danh sách action & mô hình dữ liệu cập nhật lại | 2026-09-15 | Đỗ Hoàng Giang |
 | 1.2 | Cập nhật theo code tới commit 72a2161 (2026-11-19): frontend chuyển sang Vite + JSX; 8 tab (thêm Kiểm tra thông tin thầu, So sánh đơn giá, So sánh KH update); quota chỉ còn ở `quota_thau`/`dot_thau` (DROP 6 cột quota trên `sale_target`), khoá theo mã SP; liên kết quota ↔ hợp đồng; chia hoá đơn cho nhiều PS, loại trừ hoá đơn; bản chụp kế hoạch hằng tháng + khoá sửa sau hạn chót; cột Đánh giá dự kiến, Khả dụng FY26 (khả dụng định mức); manager được sửa; bảng riêng của app chuyển sang schema `app_sale`; phiên 2 giờ/tối đa 24 giờ, khoá đăng nhập; delta sync | 2026-11-20 | Đỗ Hoàng Giang |
 | 1.3 | Thầu cũ (Quota 1.4) nhiều đợt: mỗi hợp đồng ký trước 1/4 một đợt + đợt chưa khớp HĐ, chỉ admin thêm/xoá đợt thầu cũ; popup quota hiện hợp đồng đã gắn; hết hạn đợt liên kết HĐ khớp tháng hết hạn HĐ; quota định mức của thầu cũ đã khớp HĐ tính theo phần hiệu lực còn lại trong FY (commit 88fdb2b) | 2026-12-07 | Đỗ Hoàng Giang |
+| 1.4 | Quota hết hạn trong năm mà chưa bán không còn tính vào On hand, Khả dụng, quota định mức và Khả dụng FY26 (chia thực hiện cho đợt hết hạn sớm nhất trước) | 2026-12-07 | Đỗ Hoàng Giang |
 
 ---
 
@@ -222,7 +223,7 @@ Dòng thực hiện không khớp dòng kế hoạch nào (`ngoai_ke_hoach = tru
 ### 6.8 Kiểm tra thông tin thầu (admin, manager)
 Ba bước, mỗi bước ra danh sách việc cùng một dạng:
 1. **Đợt thiếu thông tin:** đợt thiếu tháng thầu hoặc hiệu lực, kèm tên KH và giá trị thầu. Gồm cả đợt thầu cũ chưa khớp HĐ (nhãn "Thầu cũ đợt n" khi n > 1).
-2. **SP quota âm:** SP trên Chi tiết có on hand − TH YTD < 0, nhóm theo lý do; cột loại bệnh viện, giá trị quota khả dụng.
+2. **SP quota âm:** SP trên Chi tiết có on hand − TH YTD < 0, nhóm theo lý do (gồm "Quota hết hạn chưa bán"); cột loại bệnh viện, giá trị quota khả dụng.
 3. **Quota ↔ hợp đồng:** khoá KH × SP không khớp (`kiem_tra_doi_chieu_hop_dong`), chia 7 nhóm nguyên nhân. Popup chi tiết cho:
    - Chuyển **Quota 1.4 → thầu chính** theo hợp đồng ký trong năm (tháng = tháng ký, hiệu lực tới hạn HĐ).
    - Chuyển **Upcoming → On hand** khi đã ký HĐ (tách SP có HĐ sang đợt mới, SL theo HĐ).
@@ -311,6 +312,12 @@ Mỗi việc có trạng thái (chưa xử lý / đang xử lý / bỏ qua kèm 
   - Đợt **đã liên kết HĐ** (`coHd`, `app_sale.v_dot_lien_ket_hop_dong`) = tháng thầu + hiệu lực − 1, với hiệu lực = tháng hết hạn HĐ − tháng ký + 1 (khớp đúng hạn HĐ).
   - Đợt **chưa liên kết HĐ** = tháng thầu + 3 + hiệu lực − 1 (3 tháng chờ ký HĐ; vd 2026-03, 24 tháng → 2028-05).
 - Trạng thái đợt so với tháng hiện tại: **On hand** (đã tới tháng thầu và còn hiệu lực, hoặc hết hạn trong FY đang xem); **Upcoming** (chưa tới tháng thầu, hoặc thiếu tháng/hiệu lực); **Hết HL** (hết trước đầu FY — không vào on hand, không vào tổng).
+- **Quota hết hạn trong năm mà chưa bán** (`quotaHetHanChuaBan`, `src/lib/quota.js`): đợt hết hạn giữa FY chỉ giữ trong On hand và quota định mức phần **đã bán trong hạn**; phần chưa bán chuyển sang Hết HL (không vào on hand, không vào tổng, không vào định mức).
+  - Theo từng SP × mức giá: SL thực hiện từng tháng (tới tháng hiện tại) chia cho các đợt còn hiệu lực ở tháng đó, **đợt hết hạn sớm nhất nhận trước**, mỗi đợt nhận tối đa sức chứa.
+  - Đợt tham gia: thầu cũ (hiệu lực từ đầu FY; đợt đã khớp HĐ hết hạn theo HĐ, đợt chưa khớp coi như không hết hạn) và đợt chính / BS đang On hand.
+  - Sức chứa = SL quota; đợt chính / BS bắt đầu trước FY thì = SL × tỷ lệ định mức (phần còn lại coi như đã bán năm trước).
+  - Đợt hết hạn trước tháng hiện tại: phần chưa nhận được là quota mất. Đợt hết hạn đúng tháng hiện tại vẫn còn bán được.
+  - Áp cho lưới Chi tiết, thẻ KH, 2 màn tổng hợp, Excel Chi tiết và bước 2 tab Kiểm tra (lý do "Quota hết hạn chưa bán").
 
 ### 7.3 Chỉ số & công thức
 
@@ -320,8 +327,8 @@ Mỗi việc có trạng thái (chưa xử lý / đang xử lý / bỏ qua kèm 
 | KH còn lại | Σ SL KH update từ tháng sau tháng hiện tại |
 | DThu dự kiến | Thực hiện các tháng đã qua (`dtAct`) + max(thực hiện, KH update × đơn giá) tháng hiện tại + KH update × đơn giá các tháng sau (`duKienThang`) |
 | Tổng quota | On hand + Upcoming |
-| Khả dụng | On hand − TH YTD; BV tư âm tính là 0 ở mọi cấp |
-| Quota định mức | Quota 1.4 + quota chính/BS × số tháng hiệu lực rơi vào FY / hiệu lực (`tyLeDinhMucDot`). Quota 1.4: đợt **đã khớp HĐ** = SL × số tháng hiệu lực rơi vào FY / số tháng hiệu lực còn lại tính từ max(đầu FY, tháng thầu) tới hạn HĐ (`tyLeDinhMucCu`; HĐ hết hạn trong FY = 100%, hết trước đầu FY = 0); đợt **chưa khớp HĐ** = 100%. Vd ký 2025-01, 30 tháng → hết 2027-06: từ 2026-04 còn 15 tháng, 12 tháng trong FY26 → 12/15 |
+| Khả dụng | On hand − TH YTD; BV tư âm tính là 0 ở mọi cấp. On hand đã bớt quota hết hạn trong năm mà chưa bán (§7.2) |
+| Quota định mức | Quota 1.4 + quota chính/BS × số tháng hiệu lực rơi vào FY / hiệu lực (`tyLeDinhMucDot`). Quota 1.4: đợt **đã khớp HĐ** = SL × số tháng hiệu lực rơi vào FY / số tháng hiệu lực còn lại tính từ max(đầu FY, tháng thầu) tới hạn HĐ (`tyLeDinhMucCu`; HĐ hết hạn trong FY = 100%, hết trước đầu FY = 0); đợt **chưa khớp HĐ** = 100%. Vd ký 2025-01, 30 tháng → hết 2027-06: từ 2026-04 còn 15 tháng, 12 tháng trong FY26 → 12/15. Đợt đã hết hạn trước tháng hiện tại: bớt phần chưa bán (§7.2) |
 | Khả dụng FY26 (khả dụng định mức) | Quota định mức − TH YTD |
 | CL tốc độ | Tốc độ cần cho các tháng còn lại so với tốc độ TH YTD |
 | % Chênh lệch | Kế hoạch update so với kế hoạch đầu năm |

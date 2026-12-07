@@ -5,7 +5,7 @@ import { fmtInt, fmtTy3, moneyTy3 } from '../lib/format.js';
 import { EditableCell, PriceCell } from './EditableCell.jsx';
 import { QuotaThauCtx, DotThauPanel, QuotaThauModal, QuotaCell, prodKey, grpKey } from './QuotaThau.jsx';
 import { GiaiTrinhModal, _openGiaiTrinh, setOpenGiaiTrinh } from './GiaiTrinhModal.jsx';
-import { trangThaiDot, quotaSanPham } from '../lib/quota.js';
+import { trangThaiDot, quotaSanPham, quotaHetHanChuaBan, banTheoThang } from '../lib/quota.js';
 import { LichSuSanPhamModal } from './LichSu.jsx';
 
 // ============ PRODUCT ROW ============
@@ -88,9 +88,10 @@ const ProductRow = React.memo(function ProductRow({
   const qInfo = useMemo(
     () =>
       quotaCtx
-        ? quotaSanPham(quotaCtx.dotsByGroup, quotaCtx.quotasByProduct, anchor, mset, product, CURRENT_MONTH)
+        ? quotaSanPham(quotaCtx.dotsByGroup, quotaCtx.quotasByProduct, anchor, mset, product, CURRENT_MONTH,
+            banTheoThang(allRows, anchor?.price))
         : null,
-    [quotaCtx, anchor, mset, product],
+    [quotaCtx, anchor, mset, product, allRows],
   );
   const prices = useMemo(() => {
     const s = new Set();
@@ -630,12 +631,17 @@ export const ProductGroupSection = React.memo(function ProductGroupSection({
             ) || []
           ).filter((q) => (Number(q.price) || 0) === (Number(p.pPrice) || 0))
         : [];
+      // Quota hết hạn trong năm mà chưa bán: bớt khỏi on hand (giống quotaSanPham).
+      const matSp = quotaHetHanChuaBan(quotaSp, dotCuaNhom, banTheoThang(allR, p.pPrice), CURRENT_MONTH);
       {
         for (const q of quotaSp) {
-          const n = Number(q.qty) || 0;
+          const m = matSp.get(q)?.onHand || 0;
+          if (HIEN_HET_HIEU_LUC) hetM += m * pPrice;
+          const n = (Number(q.qty) || 0) - (HIEN_HET_HIEU_LUC ? 0 : m);
+          const nOn = (Number(q.qty) || 0) - m;
           if (q.loai === 'cu') {
             pQ14 += n;
-            pOnHand += n;
+            pOnHand += nOn;
           } else {
             const d = dotCuaNhom.get(`${q.loai}|${q.dot}`);
             const tt = d ? trangThaiDot(d.thang, d.thoiGian, CURRENT_MONTH, undefined, d.coHd) : 'up';
@@ -645,7 +651,7 @@ export const ProductGroupSection = React.memo(function ProductGroupSection({
             }
             if (q.loai === 'chinh') pQMain += n;
             else pQAdd += n;
-            if (tt === 'on') pOnHand += n;
+            if (tt === 'on') pOnHand += nOn;
           }
         }
       }
