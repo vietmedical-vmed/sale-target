@@ -563,7 +563,7 @@ export function ChiTietKhoaModal({ viec, hdRows, isAdmin, canEdit, onClose, onDa
                           <td className={td}>{q.ps}</td>
                           <td className={td}>
                             {LOAI_DOT[q.loai] || q.loai}
-                            {q.loai !== 'cu' ? ' · đợt ' + q.dot : ''}
+                            {q.loai !== 'cu' || q.dot > 1 ? ' · đợt ' + q.dot : ''}
                           </td>
                           <td className={td}>{q.thang || '—'}</td>
                           <td className={td}>{TT_QUOTA[q.tt] || q.tt}</td>

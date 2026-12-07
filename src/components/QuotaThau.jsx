@@ -22,13 +22,9 @@ const LOAI_LABEL = {
   chinh: 'Thầu chính',
   bo_sung: 'Thầu bổ sung',
 };
-// Nhãn ngắn cho 1 đợt: thầu chính 1 đợt thì không cần số, nhiều đợt mới đánh số.
-const dotLabel = (loai, dot, tong) =>
-  loai === 'cu'
-    ? LOAI_LABEL.cu
-    : tong > 1
-      ? `${LOAI_LABEL[loai]} ${dot}`
-      : LOAI_LABEL[loai];
+// Nhãn ngắn cho 1 đợt: loại chỉ có 1 đợt thì không cần số, nhiều đợt mới đánh số.
+// Thầu cũ cũng có thể nhiều đợt (mỗi HĐ ký trước năm 1 đợt + đợt chưa khớp HĐ).
+const dotLabel = (loai, dot, tong) => (tong > 1 ? `${LOAI_LABEL[loai]} ${dot}` : LOAI_LABEL[loai]);
 
 const THANG_RE = /^\d{4}-\d{2}$/;
 const hieuLucHopLe = (v) => {
@@ -132,6 +128,20 @@ export function DotHopDongTag({ info, soSp, gon = false }) {
   );
 }
 
+// Các đợt thầu cũ của 1 nhóm: dòng đợt có sẵn + đợt có quota thầu cũ mà chưa có dòng đợt.
+// coQuota = đợt còn quota > 0, coDong = đã có dòng đợt trên DB.
+export function dotsThauCu(dots, quotas) {
+  const m = new Map();
+  for (const d of dots || []) if (d.loai === 'cu') m.set(d.dot, { ...d, coDong: true, coQuota: false });
+  for (const q of quotas || []) {
+    if (q.loai !== 'cu' || !(Number(q.qty) > 0)) continue;
+    const d = m.get(q.dot) || { fy: q.fy, ps: q.ps, custId: q.custId, grp: q.grp, loai: 'cu', dot: q.dot, thang: '', thoiGian: '', coHd: false, coDong: false };
+    d.coQuota = true;
+    m.set(q.dot, d);
+  }
+  return [...m.values()].sort((a, b) => a.dot - b.dot);
+}
+
 // Ô tháng + hiệu lực của MỘT đợt (hoặc đợt đang thêm). Chỉ lưu khi cả hai hợp lệ;
 // thiếu ô nào thì viền đỏ và chưa gửi lên.
 export function DotEditor({ thang, thoiGian, locked, onSave, autoFocus, curMonth, coHd = false, hdTag = null }) {
@@ -233,10 +243,11 @@ export function DotThauPanel({ fy, ps, custId, grp, locked, onThemDot }) {
     all.filter((d) => d.loai === loai).sort((a, b) => a.dot - b.dot);
   const chinh = cua('chinh');
   const bs = cua('bo_sung');
-  // Thầu cũ: 1 đợt duy nhất, chỉ mang tháng thầu / hiệu lực (tự điền theo HĐ đã liên kết,
-  // chưa có thì trống). Quota thầu cũ vẫn tính đủ vào on hand, không theo tháng / hiệu lực.
-  const coQuotaCu = (ctx.cuByGroup?.get(grpKey(fy, ps, custId, grp)) || 0) > 0;
-  const dotCu = cua('cu')[0] || null;
+  // Thầu cũ: mỗi HĐ ký trước năm 1 đợt + đợt chưa khớp HĐ (tháng / hiệu lực trống). Tháng /
+  // hiệu lực chỉ để hiển thị: quota thầu cũ vẫn tính đủ vào on hand. Đợt có quota mà chưa có
+  // dòng đợt (quota mới nhập, chưa qua lần tự điền đêm) vẫn hiện để điền.
+  const dotsCu = dotsThauCu(all, ctx.quotasByGroup?.get(grpKey(fy, ps, custId, grp)));
+  const isAdmin = !!ctx.isAdmin;
 
   const run = async (fn) => {
     if (busy) return false;
@@ -315,31 +326,59 @@ export function DotThauPanel({ fy, ps, custId, grp, locked, onThemDot }) {
     </div>
   );
 
+  const xoaCu = (dot, nhan) => {
+    if (!confirm(`Xoá ${nhan}?\nChỉ xoá được đợt thầu cũ đã hết quota.`)) return;
+    run(() => ctx.deleteDot({ fy, ps, custId, grp, loai: 'cu', dot }));
+  };
   const hangCu = () => (
     <div className="flex items-center gap-2 flex-wrap">
       <span className="text-[10.5px] font-semibold text-blue-800 uppercase tracking-wide whitespace-nowrap">
         {LOAI_LABEL.cu}
       </span>
-      {coQuotaCu || dotCu ? (
-        <DotEditor
-          thang={dotCu?.thang || ''}
-          thoiGian={dotCu?.thoiGian ?? ''}
-          coHd={!!dotCu?.coHd}
-          hdTag={dotCu?.coHd ? tagDot('cu', 1) : null}
-          locked={locked || busy || !coQuotaCu}
-          curMonth={CURRENT_MONTH}
-          onSave={(t, h) => sua('cu', 1, t, h)}
-        />
-      ) : (
-        <span className="text-[11px] text-slate-400">chưa có quota thầu cũ</span>
-      )}
-      {coQuotaCu && !dotDuThongTin(dotCu) && (
-        <span
-          className="text-[11px] text-amber-700"
-          title="Chưa khớp được hợp đồng ký trước năm tài chính cho nhóm này. Điền tay hoặc xử lý ở tab Kiểm tra thông tin thầu."
-        >
-          chưa khớp HĐ
+      {dotsCu.length === 0 && <span className="text-[11px] text-slate-400">chưa có quota thầu cũ</span>}
+      {dotsCu.map((d) => (
+        <span key={'cu' + d.dot} className="inline-flex items-center gap-1">
+          {dotsCu.length > 1 && <span className="text-[10px] text-slate-500 tabular-nums">{`#${d.dot}`}</span>}
+          <DotEditor
+            thang={d.thang || ''}
+            thoiGian={d.thoiGian ?? ''}
+            coHd={!!d.coHd}
+            hdTag={d.coHd ? tagDot('cu', d.dot) : null}
+            locked={locked || busy || !d.coQuota}
+            curMonth={CURRENT_MONTH}
+            onSave={(t, h) => sua('cu', d.dot, t, h)}
+          />
+          {d.coQuota && !dotDuThongTin(d) && (
+            <span
+              className="text-[11px] text-amber-700"
+              title="Phần quota thầu cũ này chưa khớp hợp đồng ký trước năm tài chính. Điền tay hoặc xử lý ở tab Kiểm tra thông tin thầu."
+            >
+              chưa khớp HĐ
+            </span>
+          )}
+          {!locked && isAdmin && !d.coQuota && d.coDong && (
+            <button
+              onClick={() => xoaCu(d.dot, dotLabel('cu', d.dot, dotsCu.length))}
+              title="Xoá đợt thầu cũ đã hết quota (chỉ admin)"
+              className="text-slate-300 hover:text-red-600"
+            >
+              <Trash2 size={12} />
+            </button>
+          )}
         </span>
+      ))}
+      {!locked && isAdmin && onThemDot && (
+        <button
+          onClick={() => {
+            setErr('');
+            onThemDot('cu');
+          }}
+          disabled={busy}
+          title="Thêm đợt thầu cũ (chỉ admin): mở bảng nhập quota, điền tháng thầu, hiệu lực và quota rồi lưu. Muốn chuyển quota từ đợt khác thì giảm ở đợt đó cùng lúc."
+          className="text-[11px] font-semibold px-1.5 py-0.5 rounded border border-blue-200 text-blue-700 bg-white hover:bg-blue-50 disabled:opacity-50"
+        >
+          + đợt
+        </button>
       )}
     </div>
   );
@@ -375,9 +414,10 @@ export function QuotaThauModal({
   onClose,
 }) {
   const ctx = useContext(QuotaThauCtx);
-  const dots = ctx
-    ? ctx.dotsByGroup.get(grpKey(fy, ps, custId, grp)) || []
-    : [];
+  const dots = useMemo(
+    () => (ctx ? ctx.dotsByGroup.get(grpKey(fy, ps, custId, grp)) || [] : []),
+    [ctx, fy, ps, custId, grp],
+  );
   const coLienKet = dots.some((d) => d.coHd);
   const hd = useHopDongNhom(fy, ps, custId, grp, coLienKet);
   const [moRong, setMoRong] = useState(() => new Set()); // lineKey đang bung chi tiết HĐ
@@ -388,56 +428,54 @@ export function QuotaThauModal({
       else n.add(k);
       return n;
     });
+  // Đợt thầu cũ: dòng đợt + đợt có quota mà chưa có dòng; chưa có gì thì 1 cột thầu cũ đợt 1.
+  const cuDs = useMemo(() => {
+    const ds = dotsThauCu(dots, ctx && ctx.quotasByGroup?.get(grpKey(fy, ps, custId, grp)));
+    return ds.length ? ds : [{ loai: 'cu', dot: 1, thang: '', thoiGian: '', coHd: false, coQuota: false, coDong: false }];
+  }, [dots, ctx, fy, ps, custId, grp]);
+  // Số đợt mới = lớn nhất hiện có + 1 (thầu cũ tính cả đợt chỉ có quota).
+  const dotMoiCua = (loai, ms = []) =>
+    [...(loai === 'cu' ? cuDs : dots), ...ms].filter((d) => d.loai === loai).reduce((m, d) => Math.max(m, d.dot), 0) + 1;
   // Đợt đang thêm trong modal: chưa có trên DB, lưu cùng quota của nó khi bấm Lưu.
   // Số đợt chốt lúc thêm (max + 1) để khoá ô nhập không đổi khi bỏ đợt khác.
   const [moi, setMoi] = useState(() =>
-    focus && focus.themDot
-      ? [{ loai: focus.themDot, dot: dots.filter((d) => d.loai === focus.themDot).reduce((m, d) => Math.max(m, d.dot), 0) + 1, thang: '', thoiGian: '' }]
-      : [],
+    focus && focus.themDot ? [{ loai: focus.themDot, dot: dotMoiCua(focus.themDot), thang: '', thoiGian: '' }] : [],
   );
-  // Cột: thầu cũ luôn có (không thuộc đợt nào), rồi tới từng đợt đã khai báo / đang thêm.
+  // Cột: các đợt thầu cũ, rồi từng đợt thầu chính / bổ sung đã khai báo / đang thêm.
   const cols = useMemo(() => {
-    // Đợt thầu cũ (chỉ mang tháng / hiệu lực) gắn vào cột thầu cũ cố định, không thành cột riêng.
-    const cu = dots.find((d) => d.loai === 'cu');
-    const ds = [...dots.filter((d) => d.loai !== 'cu'), ...moi.map((m) => ({ ...m, moi: true }))].sort((a, b) =>
-      a.loai === b.loai ? a.dot - b.dot : a.loai === 'chinh' ? -1 : 1,
-    );
-    const nChinh = ds.filter((d) => d.loai === 'chinh').length;
-    const nBs = ds.filter((d) => d.loai === 'bo_sung').length;
-    return [
-      {
-        loai: 'cu',
-        dot: 1,
-        label: LOAI_LABEL.cu,
-        thang: '',
-        du: true,
-        infoCu: dotDuThongTin(cu) ? `Từ ${cu.thang} · hiệu lực ${Number(cu.thoiGian)} tháng${cu.coHd ? ' · theo HĐ' : ''}` : '',
-      },
-    ].concat(
-      ds.map((d) => ({
+    const thuTu = { cu: 0, chinh: 1, bo_sung: 2 };
+    const ds = [
+      ...cuDs,
+      ...dots.filter((d) => d.loai !== 'cu'),
+      ...moi.map((m) => ({ ...m, moi: true })),
+    ].sort((a, b) => (a.loai === b.loai ? a.dot - b.dot : thuTu[a.loai] - thuTu[b.loai]));
+    const soDot = (loai) => ds.filter((d) => d.loai === loai).length;
+    return ds.map((d) => {
+      const coThongTin = dotDuThongTin(d);
+      const c = {
         loai: d.loai,
         dot: d.dot,
         moi: !!d.moi,
-        thang: d.thang,
+        thang: d.thang || '',
         thoiGian: d.thoiGian,
-        du: dotDuThongTin(d),
         coHd: !!d.coHd,
-        het: hetHanDot(d.thang, d.thoiGian, d.coHd),
-        trangThai: dotDuThongTin(d) ? trangThaiDot(d.thang, d.thoiGian, CURRENT_MONTH, undefined, d.coHd) : 'up',
-        label: dotLabel(d.loai, d.dot, d.loai === 'chinh' ? nChinh : nBs),
-      })),
-    );
-  }, [dots, moi]);
+        label: dotLabel(d.loai, d.dot, soDot(d.loai)),
+      };
+      if (d.loai === 'cu' && !d.moi) {
+        // Quota thầu cũ luôn tính đủ: nhập được dù đợt chưa có tháng / hiệu lực.
+        c.du = true;
+        c.infoCu = coThongTin ? `Từ ${d.thang} · hiệu lực ${Number(d.thoiGian)} tháng${d.coHd ? ' · theo HĐ' : ''}` : '';
+        c.chuaKhop = !coThongTin && d.coQuota;
+        return c;
+      }
+      c.du = coThongTin;
+      c.het = hetHanDot(d.thang, d.thoiGian, d.coHd);
+      c.trangThai = coThongTin ? trangThaiDot(d.thang, d.thoiGian, CURRENT_MONTH, undefined, d.coHd) : 'up';
+      return c;
+    });
+  }, [cuDs, dots, moi]);
   const themDot = (loai) =>
-    setMoi((ms) => [
-      ...ms,
-      {
-        loai,
-        dot: [...dots, ...ms].filter((d) => d.loai === loai).reduce((m, d) => Math.max(m, d.dot), 0) + 1,
-        thang: '',
-        thoiGian: '',
-      },
-    ]);
+    setMoi((ms) => [...ms, { loai, dot: dotMoiCua(loai, ms), thang: '', thoiGian: '' }]);
   const suaDotMoi = (loai, dot, patch) =>
     setMoi((ms) => ms.map((m) => (m.loai === loai && m.dot === dot ? { ...m, ...patch } : m)));
   // Chỉ bỏ được đợt mới thêm sau cùng của mỗi loại, để số đợt không bị thủng.
@@ -598,7 +636,7 @@ export function QuotaThauModal({
           </div>
           {!locked && (
             <div className="ml-auto flex items-center gap-1.5 shrink-0">
-              {['chinh', 'bo_sung'].map((loai) => (
+              {[...(ctx && ctx.isAdmin ? ['cu'] : []), 'chinh', 'bo_sung'].map((loai) => (
                 <button
                   key={loai}
                   onClick={() => themDot(loai)}
@@ -611,7 +649,7 @@ export function QuotaThauModal({
             </div>
           )}
         </div>
-        {cols.length === 1 && (
+        {!cols.some((c) => c.loai !== 'cu') && (
           <div className="text-[11.5px] text-amber-700 bg-amber-50 border border-amber-200 rounded-md px-2 py-1.5 mb-2">
             Nhóm SP này chưa có đợt thầu nào. Bấm “+ {LOAI_LABEL.chinh}” để thêm
             đợt, điền tháng thầu, hiệu lực và quota rồi lưu.
@@ -671,6 +709,11 @@ export function QuotaThauModal({
                     {c.infoCu && (
                       <div className="text-[10px] font-normal text-slate-400" title="Thông tin thầu cũ (theo HĐ ký trước năm tài chính)">
                         {c.infoCu}
+                      </div>
+                    )}
+                    {c.chuaKhop && (
+                      <div className="text-[10px] font-normal text-amber-600" title="Phần quota thầu cũ chưa khớp được với hợp đồng nào — vẫn tính đủ vào on hand / định mức">
+                        chưa khớp HĐ
                       </div>
                     )}
                     {!c.moi && hd.theoDot.get(`${c.loai}|${c.dot}`) && (

@@ -152,7 +152,7 @@ export function KiemTraThauView({
     for (const qs of ctx.quotasByProduct.values())
       for (const x of qs) {
         if (x.loai !== 'cu' || !(Number(x.qty) > 0)) continue;
-        const d = { fy: x.fy, ps: x.ps, custId: x.custId, grp: x.grp, loai: 'cu', dot: 1, thang: '', thoiGian: '' };
+        const d = { fy: x.fy, ps: x.ps, custId: x.custId, grp: x.grp, loai: 'cu', dot: x.dot || 1, thang: '', thoiGian: '' };
         cuChuaCo.set(khoaDot(d), d);
       }
     const dsDot = [];

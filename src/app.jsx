@@ -395,8 +395,10 @@ function AppInner({ initialAuth, onLogin }) {
       saveQuota,
       napLai: napLaiQuota,
       taiHopDongNhom,
+      // Chỉ admin thêm / xoá đợt thầu cũ (edge kiểm lại).
+      isAdmin,
     }),
-    [dotsByGroup, quotasByProduct, quotasByGroup, cuByGroup, saveDot, deleteDot, saveQuota, napLaiQuota, taiHopDongNhom],
+    [dotsByGroup, quotasByProduct, quotasByGroup, cuByGroup, saveDot, deleteDot, saveQuota, napLaiQuota, taiHopDongNhom, isAdmin],
   );
   const applyLogin = (a) => {
     setAuth(a);
