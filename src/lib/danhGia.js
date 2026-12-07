@@ -1,7 +1,8 @@
 // Đánh giá DThu dự kiến của 1 nhóm PS × KH × nhóm SP (gộp với "Dthu KH tiêu chuẩn",
 // chốt 11/11/2026). Chỉ admin xem; không đánh giá BV tư và KH ngoài kế hoạch.
 //
-// Dthu tiêu chuẩn = quota định mức cả năm = quota 1.4 (thầu cũ, tính đủ) + quota chính /
+// Dthu tiêu chuẩn = quota định mức cả năm = quota 1.4 (thầu cũ: đợt đã liên kết HĐ lấy phần
+// hiệu lực còn lại trong năm, chưa khớp HĐ tính đủ) + quota chính /
 // BS × số tháng hiệu lực trong năm tài chính / hiệu lực (lib/quota.js, _qDinhMuc).
 // Ma trận 2 trục:
 //   % dự kiến / target       : < 90% → 'thap', còn lại 'dat'
