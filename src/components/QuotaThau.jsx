@@ -40,6 +40,7 @@ export const dotDuThongTin = (d) => !!d && THANG_RE.test(d.thang || '') && hieuL
 const lineKey = (mset, prod, price) => `${mset || ''}||${prod || ''}||${Number(price) || 0}`;
 const ngan = (s, n = 18) => (!s ? '' : s.length > n ? s.slice(0, n - 1) + '…' : s);
 const thangNam = (d) => (d && /^\d{4}-\d{2}/.test(d) ? `${d.slice(5, 7)}/${d.slice(0, 4)}` : '');
+const thangIso = (d) => (d && /^\d{4}-\d{2}/.test(d) ? d.slice(0, 7) : '');
 const soHd = (r) => r.so_hd || r.ma_hd || '';
 
 export function useHopDongNhom(fy, ps, custId, grp, bat) {
@@ -107,7 +108,7 @@ export function DotHopDongTag({ info, soSp, gon = false }) {
   const them = info.ds.length - 1;
   const phu = info.dongs.size;
   const title = info.ds
-    .map((x) => `${x.soHd} · ký ${thangNam(x.ngayKy) || '?'} · hết ${thangNam(x.thoiHan) || '?'}`)
+    .map((x) => `${x.soHd} · ký ${thangIso(x.ngayKy) || '?'} · hết ${thangIso(x.thoiHan) || '?'}`)
     .join('\n');
   const du = soSp == null || phu >= soSp;
   return (
@@ -117,8 +118,11 @@ export function DotHopDongTag({ info, soSp, gon = false }) {
     >
       <span className="font-semibold">HĐ {ngan(h.soHd, gon ? 14 : 22)}</span>
       {them > 0 && <span>+{them}</span>}
-      {!gon && h.ngayKy && <span>· ký {thangNam(h.ngayKy)}</span>}
-      {!gon && h.thoiHan && <span>· hết {thangNam(h.thoiHan)}</span>}
+      {!gon && (h.ngayKy || h.thoiHan) && (
+        <span>
+          · {thangIso(h.ngayKy) || '?'} · {thangIso(h.thoiHan) || '?'}
+        </span>
+      )}
       {soSp != null && soSp > 0 && (
         <span>
           · phủ {Math.min(phu, soSp)}/{soSp} SP
@@ -199,19 +203,19 @@ export function DotEditor({ thang, thoiGian, locked, onSave, autoFocus, curMonth
         className={`w-[46px] text-right ${o(hlOk)}`}
       />
       <span className={nhan}>tháng</span>
-      {het && (
+      {het && HIEN_HET_HIEU_LUC && tt === 'het' && (
         <span
-          className={`text-[10.5px] whitespace-nowrap ${HIEN_HET_HIEU_LUC && tt === 'het' ? 'text-red-600 font-semibold' : 'text-slate-400'}`}
+          className="text-[10.5px] whitespace-nowrap text-red-600 font-semibold"
           title={
             coHd
               ? 'Đã liên kết hợp đồng: tháng cuối còn hiệu lực = tháng thầu + số tháng hiệu lực − 1'
               : 'Chưa liên kết hợp đồng: tháng cuối còn hiệu lực = tháng thầu + 3 tháng + số tháng hiệu lực − 1'
           }
         >
-          {HIEN_HET_HIEU_LUC && tt === 'het' ? `(đã hết hiệu lực từ sau ${het})` : `(hiệu lực đến hết ${het})`}
-          {coHd && !hdTag && <span className="ml-1 text-emerald-700">· theo HĐ</span>}
+          (đã hết hiệu lực từ sau {het})
         </span>
       )}
+      {het && coHd && !hdTag && <span className="text-[10.5px] whitespace-nowrap text-emerald-700">· theo HĐ</span>}
       {hdTag}
     </span>
   );
