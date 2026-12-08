@@ -460,6 +460,9 @@ export function QuotaThauModal({
         thoiGian: d.thoiGian,
         coHd: !!d.coHd,
         label: dotLabel(d.loai, d.dot, soDot(d.loai)),
+        // Đợt thầu cũ: coDong = đã có dòng đợt trên DB, coQuota = còn quota > 0 đã lưu.
+        coDong: d.loai === 'cu' ? !!d.coDong : !d.moi,
+        coQuota: !!d.coQuota,
       };
       if (d.loai === 'cu' && !d.moi) {
         // Quota thầu cũ luôn tính đủ: nhập được dù đợt chưa có tháng / hiệu lực.
@@ -485,6 +488,27 @@ export function QuotaThauModal({
   };
   const laDotMoiCuoi = (c) =>
     c.moi && !moi.some((m) => m.loai === c.loai && m.dot > c.dot);
+  const isAdmin = !!(ctx && ctx.isAdmin);
+  // Admin xoá đợt đã lưu ngay trong bảng: đợt chính / bổ sung xoá kèm quota của đợt;
+  // thầu cũ chỉ xoá được khi đợt đã hết quota (delete_dot_thau kiểm).
+  const xoaDuocDot = (c) => isAdmin && !locked && !c.moi && c.coDong && !(c.loai === 'cu' && c.coQuota);
+  const xoaDot = async (c) => {
+    const coSua = Object.keys(draft).some((k) => k.endsWith(`|${c.loai}|${c.dot}`) && doiGiaTri(k));
+    const msg =
+      c.loai === 'cu'
+        ? `Xoá ${c.label}?\nĐợt thầu cũ này đã hết quota. Không hoàn tác được.`
+        : `Xoá ${c.label}?\nQuota đã lưu của đợt này cũng bị xoá. Không hoàn tác được.`;
+    if (!confirm(msg + (coSua ? '\nCác ô đang sửa của đợt này sẽ bị bỏ.' : ''))) return;
+    setBusy(true);
+    setErr('');
+    try {
+      await ctx.deleteDot({ fy, ps, custId, grp, loai: c.loai, dot: c.dot });
+      setDraft((d) => Object.fromEntries(Object.entries(d).filter(([k]) => !k.endsWith(`|${c.loai}|${c.dot}`))));
+    } catch (e) {
+      setErr(e.message || 'Xoá đợt không được');
+    }
+    setBusy(false);
+  };
 
   // Một dòng = 1 sản phẩm ở 1 mức giá. Ngoài các mức giá đang có trên kế hoạch,
   // thêm mức giá chỉ còn tồn tại bên quota để số đã nhập không bị giấu mất.
@@ -671,6 +695,24 @@ export function QuotaThauModal({
                     className="px-2 py-1.5 text-right font-semibold text-slate-600 border-b border-r border-slate-200 whitespace-nowrap bg-white"
                   >
                     {c.label}
+                    {xoaDuocDot(c) && (
+                      <button
+                        onClick={() => xoaDot(c)}
+                        disabled={busy}
+                        title={c.loai === 'cu' ? 'Xoá đợt thầu cũ đã hết quota (chỉ admin)' : 'Xoá đợt này cùng quota đã lưu của đợt (chỉ admin)'}
+                        className="ml-1 align-[-1px] text-slate-300 hover:text-red-600 disabled:opacity-50"
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    )}
+                    {isAdmin && !locked && !c.moi && c.loai === 'cu' && c.coQuota && (
+                      <span
+                        className="ml-1 align-[-1px] inline-block text-slate-200 cursor-help"
+                        title="Đợt thầu cũ còn quota: xoá hết quota của cột (để trống / 0) và Lưu trước, rồi mới xoá được đợt"
+                      >
+                        <Trash2 size={12} />
+                      </span>
+                    )}
                     {c.moi && (
                       <div className="mt-1 flex flex-col items-end gap-1 font-normal">
                         <span className="text-[10px] text-blue-700">
