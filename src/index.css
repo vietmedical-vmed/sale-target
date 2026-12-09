@@ -116,3 +116,10 @@ table thead th { text-align: center !important; }
 }
 .detail-box .meta-sticky-l { box-sizing: border-box; }
 .detail-box .cust-wrap { min-width: min-content; }
+
+/* Chế độ trình chiếu màn Tổng hợp theo PS (SummaryView) */
+.pres-box { max-height: none !important; overscroll-behavior: contain; }
+.pres-tbl tbody tr:hover > td {
+  background-image: linear-gradient(rgba(37, 99, 235, 0.1), rgba(37, 99, 235, 0.1));
+}
+.pres-tbl tbody td:not(:first-child) { cursor: cell; }
