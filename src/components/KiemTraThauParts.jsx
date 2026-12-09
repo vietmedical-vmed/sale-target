@@ -877,3 +877,165 @@ export function ChiTietKhoaModal({ viec, hdRows, isAdmin, canEdit, onClose, onDa
     </Modal>
   );
 }
+
+// ---------- cặp nối mã SP ↔ mã chung HĐ bổ sung (ngoài danh mục dùng chung) ----------
+// Danh mục shared.dm_vat_tu / dm_bo_vat_tu bị nạp lại toàn bộ khi cập nhật, nên cặp nối cho mã HĐ
+// lạ giữ ở app_sale.canh_sp_bo_sung. Danh mục thắng: cặp chỉ có hiệu lực khi danh mục chưa có
+// mã chung đó. Trạng thái tính lại mỗi lần mở theo danh mục hiện tại.
+export const TT_CANH = {
+  hieu_luc: { label: 'Đang dùng', cls: 'bg-emerald-50 text-emerald-700', tip: 'Danh mục chưa có mã chung này; cặp nối đang có hiệu lực' },
+  thua: { label: 'Thừa', cls: 'bg-slate-100 text-slate-600', tip: 'Danh mục đã có đúng cặp này; có thể xoá' },
+  xung_dot: { label: 'Xung đột', cls: 'bg-amber-50 text-amber-700', tip: 'Danh mục gán mã chung này cho SP khác; danh mục thắng, cặp này không dùng' },
+  mo_coi: { label: 'Mồ côi', cls: 'bg-red-50 text-red-700', tip: 'Mã SP không còn trong danh mục lẫn quota (có thể SP đã đổi mã)' },
+};
+
+export function CanhBoSungModal({ isAdmin, onClose, onDaDoi }) {
+  const [rows, setRows] = useState(null);
+  const [loi, setLoi] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [moi, setMoi] = useState({ loai: 'S', maSp: '', maChung: '', ghiChu: '' });
+  const tai = () =>
+    api('ktCanhBoSung')
+      .then((r) => setRows(r.rows || []))
+      .catch((e) => setLoi(e.message || String(e)));
+  useEffect(() => {
+    tai();
+  }, []);
+  const run = async (fn) => {
+    setBusy(true);
+    setLoi('');
+    try {
+      await fn();
+    } catch (e) {
+      setLoi(e.message === 'da_co' ? 'Cặp này đã có.' : e.message || String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const them = () =>
+    run(async () => {
+      const maSp = moi.maSp.trim();
+      const maChung = moi.maChung.trim();
+      if (!maSp || !maChung) throw new Error('Nhập mã SP / mã bộ và mã chung HĐ.');
+      await api('ktThemCanh', { loai: moi.loai, maSp, maChung, ghiChu: moi.ghiChu.trim() });
+      setMoi({ loai: moi.loai, maSp: '', maChung: '', ghiChu: '' });
+      await tai();
+      onDaDoi && onDaDoi();
+    });
+  const xoa = (r) =>
+    run(async () => {
+      if (!confirm(`Xoá cặp nối ${r.nut_sp} ↔ ${r.nut_hd}?\n\nSau khi xoá hệ thống chạy lại gắn liên kết quota ↔ HĐ.`)) return;
+      await api('ktXoaCanh', { id: r.id });
+      await tai();
+      onDaDoi && onDaDoi();
+    });
+  const dem = useMemo(() => {
+    const m = {};
+    for (const r of rows || []) m[r.trang_thai] = (m[r.trang_thai] || 0) + 1;
+    return m;
+  }, [rows]);
+  const th = 'px-2 py-1.5 font-semibold text-slate-600 text-left whitespace-nowrap';
+  const td = 'px-2 py-1 align-top';
+  const inp = 'px-2 py-1 text-[12px] border border-slate-200 rounded-md outline-none focus:border-emerald-500';
+  return (
+    <Modal open onClose={onClose} title="Cặp nối mã bổ sung (ngoài danh mục)" width={1100}>
+      <div className="p-4 space-y-3 text-[12px] max-h-[75vh] overflow-y-auto">
+        <div className="text-slate-500">
+          Nối mã SP / mã bộ trong quota với mã chung trên hợp đồng khi danh mục chưa có. Bảng này không bị xoá khi
+          nạp lại danh mục. Nếu danh mục đã có mã chung đó thì danh mục thắng.
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {Object.entries(TT_CANH).map(([k, m]) => (
+            <span key={k} title={m.tip} className={`px-2 py-0.5 rounded text-[11px] font-medium ${m.cls}`}>
+              {m.label}: {fmtInt(dem[k] || 0)}
+            </span>
+          ))}
+        </div>
+        {isAdmin && (
+          <div className="flex flex-wrap items-center gap-2 p-2 rounded-lg bg-slate-50 border border-slate-200">
+            <select value={moi.loai} onChange={(e) => setMoi({ ...moi, loai: e.target.value })} className={inp}>
+              <option value="S">Mã SP</option>
+              <option value="B">Mã bộ</option>
+            </select>
+            <input value={moi.maSp} onChange={(e) => setMoi({ ...moi, maSp: e.target.value })} placeholder={moi.loai === 'B' ? 'vd UO.GTPT1' : 'vd 2703vis'} className={inp + ' w-40'} />
+            <span className="text-slate-400">↔</span>
+            <input value={moi.maChung} onChange={(e) => setMoi({ ...moi, maChung: e.target.value })} placeholder="Mã chung HĐ, vd MC.UO.CT1.051" className={inp + ' w-56'} />
+            <input value={moi.ghiChu} onChange={(e) => setMoi({ ...moi, ghiChu: e.target.value })} placeholder="Ghi chú" className={inp + ' flex-1 min-w-[160px]'} />
+            <button
+              onClick={them}
+              disabled={busy}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-60"
+            >
+              {busy && <Loader2 size={12} className="animate-spin" />}
+              Thêm cặp
+            </button>
+          </div>
+        )}
+        {loi && (
+          <div className="flex items-center gap-1.5 text-red-600">
+            <AlertCircle size={13} /> {loi}
+          </div>
+        )}
+        {rows === null ? (
+          <div className="flex items-center gap-1.5 text-slate-400">
+            <Loader2 size={13} className="animate-spin" /> Đang tải…
+          </div>
+        ) : (
+          <table className="w-full">
+            <thead>
+              <tr className="bg-slate-50 border-b border-slate-200">
+                <th className={th}>Mã quota</th>
+                <th className={th}>Mã chung HĐ</th>
+                <th className={th}>Trạng thái</th>
+                <th className={th}>Danh mục đang gán</th>
+                <th className={th}>Ghi chú</th>
+                <th className={th}>Thêm bởi</th>
+                {isAdmin && <th className={th} />}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="px-3 py-6 text-center text-slate-400">
+                    Chưa có cặp nối nào
+                  </td>
+                </tr>
+              ) : (
+                rows.map((r) => {
+                  const m = TT_CANH[r.trang_thai] || TT_CANH.hieu_luc;
+                  return (
+                    <tr key={r.id} className="border-b border-slate-100">
+                      <td className={td + ' whitespace-nowrap font-mono'}>{r.nut_sp}</td>
+                      <td className={td + ' whitespace-nowrap font-mono'}>
+                        {r.nut_hd}
+                        {!r.ma_chung_trong_hd && <span className="ml-1 text-[10px] text-slate-400" title="Chưa thấy mã chung này trên hợp đồng nào">(chưa có HĐ)</span>}
+                      </td>
+                      <td className={td}>
+                        <span title={m.tip} className={`px-2 py-0.5 rounded text-[11px] font-medium ${m.cls}`}>
+                          {m.label}
+                        </span>
+                      </td>
+                      <td className={td + ' font-mono text-slate-500'}>{r.danh_muc_sp || '—'}</td>
+                      <td className={td + ' text-slate-500'}>{r.ghi_chu || '—'}</td>
+                      <td className={td + ' whitespace-nowrap text-slate-500'}>
+                        {r.tao_boi || r.nguon}
+                        <div className="text-[10px] text-slate-400">{r.tao_luc ? new Date(r.tao_luc).toLocaleDateString('vi-VN') : ''}</div>
+                      </td>
+                      {isAdmin && (
+                        <td className={td}>
+                          <button onClick={() => xoa(r)} disabled={busy} title="Xoá cặp nối" className="p-1 text-slate-400 hover:text-red-600 disabled:opacity-50">
+                            <Trash2 size={13} />
+                          </button>
+                        </td>
+                      )}
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        )}
+      </div>
+    </Modal>
+  );
+}
