@@ -2,7 +2,9 @@ import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { custLabel } from '../lib/text.js';
 
-export function CustomerPicker({ customers, value, onChange, className }) {
+// Mã chi nhánh đã gộp về trụ sở (c.truSo, từ getCustomers) bị ẩn khỏi danh sách chọn:
+// kế hoạch chỉ lập ở trụ sở. hienChiNhanh = true để hiện đủ (màn khai báo gộp).
+export function CustomerPicker({ customers, value, onChange, className, hienChiNhanh = false }) {
   const [q, setQ] = useState('');
   const [open, setOpen] = useState(false);
   const [hi, setHi] = useState(0);
@@ -35,11 +37,15 @@ export function CustomerPicker({ customers, value, onChange, className }) {
     () => customers.find((c) => (c.custId || c.cust) === value),
     [customers, value],
   );
+  const chon = useMemo(
+    () => (hienChiNhanh ? customers : customers.filter((c) => !c.truSo)),
+    [customers, hienChiNhanh],
+  );
   const results = useMemo(() => {
     const nq = norm(q).trim();
-    if (!nq) return customers.slice(0, 80);
+    if (!nq) return chon.slice(0, 80);
     const toks = nq.split(/\s+/).filter(Boolean);
-    return customers
+    return chon
       .filter((c) => {
         const hay = norm(
           (c.cust || '') + ' ' + (c.custId || '') + ' ' + (c.alias || ''),
@@ -47,7 +53,7 @@ export function CustomerPicker({ customers, value, onChange, className }) {
         return toks.every((t) => hay.includes(t));
       })
       .slice(0, 80);
-  }, [customers, q]);
+  }, [chon, q]);
   useEffect(() => {
     setHi(0);
   }, [q, open]);
@@ -99,7 +105,7 @@ export function CustomerPicker({ customers, value, onChange, className }) {
             setOpen(false);
           }
         }}
-        placeholder={`Tìm theo tên hoặc mã KH… (${customers.length})`}
+        placeholder={`Tìm theo tên hoặc mã KH… (${chon.length})`}
         className={className}
       />
       {open && pos && createPortal(
@@ -125,6 +131,16 @@ export function CustomerPicker({ customers, value, onChange, className }) {
               >
                 <span className="font-medium text-slate-800 truncate">
                   {custLabel(c.custId, c.cust) || '—'}
+                  {c.soChiNhanh > 0 && (
+                    <span className="ml-1 text-[11px] font-normal text-slate-400">
+                      (gồm {c.soChiNhanh} chi nhánh)
+                    </span>
+                  )}
+                  {hienChiNhanh && c.truSo && (
+                    <span className="ml-1 text-[11px] font-normal text-amber-600">
+                      → {c.truSo}
+                    </span>
+                  )}
                 </span>
                 {c.custId && (
                   <span className="text-slate-400 text-[11px] font-mono flex-shrink-0">

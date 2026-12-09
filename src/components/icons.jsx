@@ -86,6 +86,11 @@ export const Trash2 = Ic([
   'M14 11v6',
 ]);
 export const Plus = Ic(['M5 12h14', 'M12 5v14']);
+export const GitMerge = Ic([
+  'M21 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0',
+  'M9 6a3 3 0 1 1-6 0 3 3 0 0 1 6 0',
+  'M6 21V9a9 9 0 0 0 9 9',
+]);
 export const XIcon = Ic(['M18 6 6 18', 'm6 6 12 12']);
 export const UserPlus = Ic([
   'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2',

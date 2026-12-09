@@ -7,6 +7,7 @@ import { api } from '../api/client.js';
 import { CustomerPicker } from './CustomerPicker.jsx';
 import { Modal } from './Modal.jsx';
 import { HoaDonLoaiTruButton } from './HoaDonLoaiTru.jsx';
+import { KhTruSoButton } from './KhTruSo.jsx';
 
 // ============ CẤU HÌNH ĐỊA BÀN (Khách hàng × Ngành hàng → PS, có thời gian hiệu lực) ============
 // dm_dia_ban khai báo ai phụ trách ngành hàng nào của khách hàng nào, VÀ TỪ THÁNG
@@ -754,12 +755,19 @@ export function DiaBanView({
                   ))}
                 {loaiTruDirty && !syncing && (
                   <span className="text-[11px] text-amber-700">
-                    Cấu hình loại trừ HĐ đã đổi — cần đồng bộ
+                    Cấu hình loại trừ HĐ / gộp chi nhánh đã đổi — cần đồng bộ
                   </span>
                 )}
               </div>
               <div className="flex items-center gap-2 border-l border-slate-200 pl-6">
                 <HoaDonLoaiTruButton
+                  onChanged={() => setLoaiTruDirty(true)}
+                  onDone={() => {
+                    if (!syncing) runSync();
+                  }}
+                />
+                <KhTruSoButton
+                  customers={customers}
                   onChanged={() => setLoaiTruDirty(true)}
                   onDone={() => {
                     if (!syncing) runSync();
