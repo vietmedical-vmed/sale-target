@@ -29,6 +29,9 @@ export const ACTION_LABELS = {
   syncThucHien: 'Đồng bộ thực hiện',
   luuHoaDonLoaiTru: 'Loại trừ hóa đơn',
   xoaHoaDonLoaiTru: 'Bỏ loại trừ hóa đơn',
+  luuKhTruSo: 'Gộp chi nhánh về trụ sở',
+  chuyenKhTruSo: 'Chuyển kế hoạch chi nhánh về trụ sở',
+  xoaKhTruSo: 'Bỏ gộp chi nhánh',
   setAppConfig: 'Đổi cấu hình',
 };
 
@@ -52,7 +55,7 @@ export const ACTION_GROUPS = {
   hoadon: {
     label: 'Hóa đơn – Thực hiện',
     color: 'bg-amber-100 text-amber-700',
-    actions: ['syncThucHien', 'luuHoaDonLoaiTru', 'xoaHoaDonLoaiTru'],
+    actions: ['syncThucHien', 'luuHoaDonLoaiTru', 'xoaHoaDonLoaiTru', 'luuKhTruSo', 'chuyenKhTruSo', 'xoaKhTruSo'],
   },
   hethong: {
     label: 'Hệ thống',

@@ -289,7 +289,23 @@ Deno.serve(async (req) => {
     }
 
     if (action === "getCustomers") {
-      const out: { custId: string; cust: string; alias: string; loaiBv: string }[] = [];
+      const out: { custId: string; cust: string; alias: string; loaiBv: string; truSo?: string; soChiNhanh?: number }[] = [];
+      // Chi nhánh đang gộp về trụ sở (ánh xạ còn hiệu lực đến nay): ẩn khỏi ô chọn KH.
+      const thangNay = new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 7);
+      const truSoCua = new Map<string, string>();
+      const soCn = new Map<string, number>();
+      {
+        const { data, error } = await db.schema("app_sale").from("kh_tru_so")
+          .select("ma_kh_con, ma_kh_cha, tu_thang, den_thang");
+        // bảng chưa có (migration chưa chạy) -> coi như không có ánh xạ
+        if (!error) {
+          for (const g of data || []) {
+            if (g.den_thang && g.den_thang < thangNay) continue;
+            truSoCua.set(g.ma_kh_con, g.ma_kh_cha);
+            soCn.set(g.ma_kh_cha, (soCn.get(g.ma_kh_cha) || 0) + 1);
+          }
+        }
+      }
       for (let from = 0; ; from += PAGE) {
         const { data, error } = await db.schema("shared").from("dm_khach_hang")
           .select("customer_id, customer_name, customer_alias, type_lvl2")
@@ -305,6 +321,8 @@ Deno.serve(async (req) => {
             cust: c.customer_name ?? "",
             alias: String(c.customer_alias ?? "").trim(),
             loaiBv: t === "Công" || t === "Tư" ? t : "",
+            ...(truSoCua.has(c.customer_id) ? { truSo: truSoCua.get(c.customer_id) } : {}),
+            ...(soCn.has(c.customer_id) ? { soChiNhanh: soCn.get(c.customer_id) } : {}),
           });
         }
         if (data.length < PAGE) break;
@@ -1856,6 +1874,85 @@ Deno.serve(async (req) => {
       await writeAuditLog(db, sess, "xoaHoaDonLoaiTru", 1, {
         so_tai_lieu: data?.so_tai_lieu, ngay_tai_lieu: data?.ngay_tai_lieu,
       });
+      return json({ ok: true });
+    }
+
+    // ---- Gộp mã KH chi nhánh về trụ sở (app_sale.kh_tru_so) ----
+    // Lưu = chuyển luôn kế hoạch / quota đang đứng tên chi nhánh sang trụ sở.
+    // Thực hiện chỉ đổi sau "Đồng bộ thực hiện" (cap_nhat_thuc_hien).
+    const loiTruSo = (msg: string) => {
+      const m = msg.match(/kh_tru_so:\s*(.*)$/);
+      if (m) return json({ ok: false, error: m[1] }, 400);
+      if (msg.includes("khong_ton_tai")) return json({ ok: false, error: "khong_ton_tai" }, 404);
+      return null;
+    };
+    const thangHopLe = (v: unknown) => {
+      const s = String(v ?? "").trim();
+      return s === "" ? null : /^\d{4}-(0[1-9]|1[0-2])$/.test(s) ? s : undefined;
+    };
+
+    if (action === "getKhTruSo") {
+      if (sess.r !== "admin") return json({ ok: false, error: "forbidden" }, 403);
+      const { data, error } = await db.rpc("get_kh_tru_so");
+      if (error) throw new Error(error.message);
+      return json({ ok: true, rows: data || [] });
+    }
+
+    if (action === "luuKhTruSo") {
+      if (sess.r !== "admin") return json({ ok: false, error: "forbidden" }, 403);
+      const id = payload.id == null || payload.id === "" ? null : Number(payload.id);
+      const con = String(payload.con || "").trim();
+      const cha = String(payload.cha || "").trim();
+      const tu = thangHopLe(payload.tuThang);
+      const den = thangHopLe(payload.denThang);
+      if ((id !== null && !Number.isFinite(id)) || !con || !cha || tu === undefined || den === undefined) {
+        return json({ ok: false, error: "thieu_du_lieu" }, 400);
+      }
+      const { data, error } = await db.rpc("luu_kh_tru_so", {
+        p_id: id,
+        p_con: con,
+        p_cha: cha,
+        p_tu_thang: tu,
+        p_den_thang: den,
+        p_ghi_chu: typeof payload.ghiChu === "string" ? payload.ghiChu : null,
+        p_actor: sess.n || sess.u || null,
+      });
+      if (error) {
+        const r = loiTruSo(String(error.message || ""));
+        if (r) return r;
+        throw new Error(error.message);
+      }
+      await writeAuditLog(db, sess, "luuKhTruSo", 1, {
+        id, con, cha, tu_thang: tu, den_thang: den, chuyen: data?.chuyen,
+      });
+      return json({ ok: true, row: data?.row, chuyen: data?.chuyen });
+    }
+
+    if (action === "chuyenKhTruSo") {
+      if (sess.r !== "admin") return json({ ok: false, error: "forbidden" }, 403);
+      const id = Number(payload.id);
+      if (!Number.isFinite(id)) return json({ ok: false, error: "thieu_du_lieu" }, 400);
+      const { data, error } = await db.rpc("chuyen_kh_tru_so", { p_id: id, p_actor: sess.n || sess.u || null });
+      if (error) {
+        const r = loiTruSo(String(error.message || ""));
+        if (r) return r;
+        throw new Error(error.message);
+      }
+      await writeAuditLog(db, sess, "chuyenKhTruSo", 1, { id, chuyen: data });
+      return json({ ok: true, chuyen: data });
+    }
+
+    if (action === "xoaKhTruSo") {
+      if (sess.r !== "admin") return json({ ok: false, error: "forbidden" }, 403);
+      const id = Number(payload.id);
+      if (!Number.isFinite(id)) return json({ ok: false, error: "thieu_du_lieu" }, 400);
+      const { data, error } = await db.rpc("xoa_kh_tru_so", { p_id: id });
+      if (error) {
+        const r = loiTruSo(String(error.message || ""));
+        if (r) return r;
+        throw new Error(error.message);
+      }
+      await writeAuditLog(db, sess, "xoaKhTruSo", 1, { con: data?.ma_kh_con, cha: data?.ma_kh_cha });
       return json({ ok: true });
     }
 
