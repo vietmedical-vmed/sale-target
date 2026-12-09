@@ -167,6 +167,18 @@ function VirtualCardList({ items, scrollRef, cardKey, renderCard }) {
 // Đổi tài khoản (đăng xuất A rồi đăng nhập B) phải về trạng thái ban đầu: remount
 // AppInner để mọi state UI (bộ lọc, tab, thẻ đang mở, bản nháp đã khôi phục…) khởi
 // tạo lại. Đăng nhập lại CÙNG tài khoản (token hết hạn) thì giữ nguyên.
+// "Dữ liệu cập nhật đến ngày": tháng hiện tại đã qua thì lấy ngày cuối tháng,
+// không thì ngày chứng từ mới nhất (thiếu thì hôm nay).
+function ngayDuLieu(maxDocDate) {
+  const today = new Date().toISOString().slice(0, 7);
+  if (CURRENT_MONTH < today) {
+    const [y, m] = CURRENT_MONTH.split('-').map(Number);
+    const last = new Date(y, m, 0).getDate();
+    return `${CURRENT_MONTH}-${String(last).padStart(2, '0')}`;
+  }
+  return maxDocDate || new Date().toISOString().slice(0, 10);
+}
+
 export function App() {
   const [mount, setMount] = useState({ key: 0, auth: null });
   const lastUserRef = useRef('');
@@ -2778,15 +2790,7 @@ function AppInner({ initialAuth, onLogin }) {
             )}
           </div>
           {(() => {
-            const today = new Date().toISOString().slice(0, 7);
-            let dateStr;
-            if (CURRENT_MONTH < today) {
-              const [y, m] = CURRENT_MONTH.split('-').map(Number);
-              const last = new Date(y, m, 0).getDate();
-              dateStr = `${CURRENT_MONTH}-${String(last).padStart(2, '0')}`;
-            } else {
-              dateStr = maxDocDate || new Date().toISOString().slice(0, 10);
-            }
+            const dateStr = ngayDuLieu(maxDocDate);
             return (
               <div className="px-6 py-1.5 text-[12px] text-slate-500 border-t border-slate-100 flex items-center gap-3">
                 <span>Dữ liệu cập nhật đến ngày {dateStr}</span>
@@ -3190,6 +3194,7 @@ function AppInner({ initialAuth, onLogin }) {
             onExport={setExporter}
             auth={auth}
             bvTu={bvTu}
+            ngayCapNhat={ngayDuLieu(maxDocDate)}
           />
         ) : tab === 'prodsum' ? (
           <ProductSummaryView

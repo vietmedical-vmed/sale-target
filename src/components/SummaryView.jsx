@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useMemo, useCallback, useRef } from 'react';
 import { ChevronDown, ChevronRight, Filter } from './icons.jsx';
 import {
   MONTHS, MONTH_LABELS, CURRENT_MONTH, OOP_CUST, MASK_MONEY, HIEN_HET_HIEU_LUC, NHAN_KD_DM,
@@ -23,6 +23,7 @@ export function SummaryView({
   onExport,
   auth,
   bvTu,
+  ngayCapNhat,
 }) {
   const [noteInfo, setNoteInfo] = useState(null);
   useEffect(() => {
@@ -537,6 +538,207 @@ export function SummaryView({
     setXuatGt(false);
   };
   const nhanThang = (mo) => (mo ? `T${Number(mo.slice(5))}/${mo.slice(2, 4)}` : '');
+
+  // ===== Chế độ trình chiếu =====
+  // Bảng phủ toàn màn hình (Fullscreen API nếu trình duyệt cho, không thì chỉ phủ
+  // cửa sổ), CSS zoom lên <table>, ẩn cột theo bộ riêng, ghim dòng + spotlight.
+  const isAdmin = auth?.role === 'admin';
+  const [present, setPresent] = useState(false);
+  const [cotAnThuong, setCotAnThuong] = useState(() => docCotAn(LS_COT_AN.thuong, []));
+  const [cotAnTc, setCotAnTc] = useState(() => docCotAn(LS_COT_AN.trinhChieu, BO_COT.baocao.an));
+  const cotAn = present ? cotAnTc : cotAnThuong;
+  SUM_HIDE = new Set(cotAn);
+  const datCotAn = (arr) => {
+    (present ? setCotAnTc : setCotAnThuong)(arr);
+    try {
+      localStorage.setItem(present ? LS_COT_AN.trinhChieu : LS_COT_AN.thuong, JSON.stringify(arr));
+    } catch {
+      /* hết chỗ / chặn localStorage: chỉ áp trong phiên */
+    }
+  };
+  const [zoom, setZoom] = useState(1);
+  const [fit, setFit] = useState(true); // tự vừa khít bề ngang
+  const [pins, setPins] = useState(() => new Set()); // data-k của các dòng đã ghim
+  const [spot, setSpot] = useState(false);
+  const tblRef = useRef(null);
+  const colStyleRef = useRef(null);
+  const hoverCol = useRef(-1);
+  const fsCuaTa = useRef(false); // fullscreen do màn này bật → tự thoát cùng
+  const zoomEff = present ? zoom : 1;
+  const doiZoom = useCallback((buoc) => {
+    setFit(false);
+    setZoom((z) => Math.min(3, Math.max(0.5, Math.round((z + buoc * 0.1) * 100) / 100)));
+  }, []);
+  const vuaKhit = useCallback(() => {
+    const box = boxRef.current;
+    const tbl = tblRef.current;
+    if (!box || !tbl || !tbl.offsetWidth) return;
+    // offsetWidth của bảng là bề rộng CHƯA nhân zoom (đã đo trên Chromium).
+    const z = Math.floor(((box.clientWidth - 2) / tbl.offsetWidth) * 100) / 100;
+    setZoom(Math.min(3, Math.max(0.5, z)));
+  }, [boxRef]);
+  const batTrinhChieu = useCallback(() => {
+    setPresent(true);
+    setFit(true);
+    const el = document.documentElement;
+    if (el.requestFullscreen && !document.fullscreenElement) {
+      el.requestFullscreen()
+        .then(() => {
+          fsCuaTa.current = true;
+        })
+        .catch(() => {});
+    }
+  }, []);
+  const thoatTrinhChieu = useCallback(() => {
+    setPresent(false);
+    setSpot(false);
+    if (fsCuaTa.current && document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    fsCuaTa.current = false;
+  }, []);
+  // Esc của trình duyệt thoát fullscreen trước (keydown không tới) → thoát theo.
+  useEffect(() => {
+    const on = () => {
+      if (!document.fullscreenElement && fsCuaTa.current) {
+        fsCuaTa.current = false;
+        setPresent(false);
+        setSpot(false);
+      }
+    };
+    document.addEventListener('fullscreenchange', on);
+    return () => {
+      document.removeEventListener('fullscreenchange', on);
+      if (fsCuaTa.current && document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    };
+  }, []);
+  // Ghi zoom / cờ trình chiếu lên box cho useStickyRows quy đổi toạ độ, rồi báo
+  // resize để các hook layout (ghim dòng, thanh cuộn ngang) đo lại.
+  useLayoutEffect(() => {
+    const box = boxRef.current;
+    if (!box) return;
+    box.dataset.zoom = String(zoomEff);
+    box.dataset.present = present ? '1' : '';
+    const ev = new Event('resize');
+    ev._sumPs = true;
+    window.dispatchEvent(ev);
+  }, [zoomEff, present, boxRef]);
+  useLayoutEffect(() => {
+    if (present && fit) vuaKhit();
+  }, [present, fit, vuaKhit, cotAn, showMonths, viewMode, base, data]);
+  useEffect(() => {
+    if (!present || !fit) return;
+    const on = (e) => {
+      if (!e._sumPs) vuaKhit();
+    };
+    window.addEventListener('resize', on);
+    // Mở / gập dòng có thể làm cột tên rộng ra (tên KH dài) → khít lại.
+    // offsetWidth không phụ thuộc zoom nên không tạo vòng lặp.
+    const tb = tblRef.current && tblRef.current.tBodies[0];
+    const mo = tb && typeof MutationObserver === 'function' ? new MutationObserver(() => vuaKhit()) : null;
+    if (mo) mo.observe(tb, { childList: true });
+    return () => {
+      window.removeEventListener('resize', on);
+      if (mo) mo.disconnect();
+    };
+  }, [present, fit, vuaKhit]);
+  // Trang phía sau không cuộn theo; Ctrl + lăn chuột = zoom bảng.
+  useEffect(() => {
+    if (!present) return;
+    const box = boxRef.current;
+    const colStyle = colStyleRef.current;
+    const old = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onWheel = (e) => {
+      if (!e.ctrlKey) return;
+      e.preventDefault();
+      doiZoom(e.deltaY < 0 ? 1 : -1);
+    };
+    box && box.addEventListener('wheel', onWheel, { passive: false });
+    return () => {
+      document.body.style.overflow = old;
+      box && box.removeEventListener('wheel', onWheel);
+      if (colStyle) colStyle.textContent = '';
+      hoverCol.current = -1;
+    };
+  }, [present, boxRef, doiZoom]);
+  // Phím tắt: F bật / tắt, Esc thoát, + − zoom, 0 vừa khít, S spotlight, C bỏ ghim.
+  useEffect(() => {
+    const onKey = (e) => {
+      const t = e.target;
+      if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+      if (e.ctrlKey || e.metaKey || e.altKey || noteInfo) return;
+      const k = e.key;
+      if (!present) {
+        if (k !== 'f' && k !== 'F') return;
+        batTrinhChieu();
+      } else if (k === 'Escape' || k === 'f' || k === 'F') thoatTrinhChieu();
+      else if (k === '+' || k === '=') doiZoom(1);
+      else if (k === '-' || k === '_') doiZoom(-1);
+      else if (k === '0') setFit(true);
+      else if (k === 's' || k === 'S') setSpot((v) => !v);
+      else if (k === 'c' || k === 'C') setPins(new Set());
+      else return;
+      e.preventDefault();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [present, noteInfo, batTrinhChieu, thoatTrinhChieu, doiZoom]);
+  // Click ô số = ghim / bỏ ghim dòng; click ô tên vẫn mở / gập như thường.
+  const onTblClickCap = (e) => {
+    if (!present) return;
+    const td = e.target.closest && e.target.closest('td');
+    if (!td || td.cellIndex === 0 || e.target.closest('button')) return;
+    const k = td.parentElement && td.parentElement.dataset.k;
+    if (!k) return;
+    e.stopPropagation();
+    setPins((s0) => {
+      const s1 = new Set(s0);
+      if (s1.has(k)) s1.delete(k);
+      else s1.add(k);
+      return s1;
+    });
+  };
+  // Tô cột dưới con trỏ: ghi thẳng vào thẻ <style> (không render lại cả bảng).
+  const onTblOver = (e) => {
+    const td = e.target.closest && e.target.closest('tbody td');
+    const i = td ? td.cellIndex : -1;
+    if (i === hoverCol.current || !colStyleRef.current) return;
+    hoverCol.current = i;
+    colStyleRef.current.textContent =
+      i > 0
+        ? `.pres-tbl tbody td:nth-child(${i + 1}){background-image:linear-gradient(rgba(37,99,235,.10),rgba(37,99,235,.10))}`
+        : '';
+  };
+  const onTblLeave = () => {
+    hoverCol.current = -1;
+    if (colStyleRef.current) colStyleRef.current.textContent = '';
+  };
+  const cssGhim = useMemo(() => {
+    if (!pins.size) return '';
+    const sel = [...pins].map((k) => `[data-k="${CSS.escape(k)}"]`);
+    let css =
+      sel.map((x) => `.pres-tbl tbody tr${x} > td`).join(',') +
+      '{background-image:linear-gradient(rgba(250,204,21,.38),rgba(250,204,21,.38)) !important}';
+    if (spot) {
+      const khac = '.pres-tbl tbody tr' + sel.map((x) => `:not(${x})`).join('');
+      css +=
+        `${khac} > td,${khac} > td *{color:#cbd5e1 !important}` +
+        `${khac} > td span[class*="bg-"]{opacity:.35}`;
+    }
+    return css;
+  }, [pins, spot]);
+  const moTaLoc =
+    [
+      ['Miền', regionFilter],
+      ['PS', psFilter],
+      ['KH', custFilter],
+      ['Nhóm SP', groupFilter],
+    ]
+      .filter(([, v]) => v && v.length)
+      .map(([n, v]) => `${n}: ${v.slice(0, 3).join(', ')}${v.length > 3 ? ` +${v.length - 3}` : ''}`)
+      .concat(search && search.trim() ? [`Tìm: "${search.trim()}"`] : [])
+      .join(' · ') || 'Toàn bộ';
+  const btn =
+    'inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium rounded-md border border-slate-200 bg-white text-slate-600 hover:bg-slate-50';
   return (
     <React.Fragment>
       <GiaiTrinhModal
@@ -545,9 +747,34 @@ export function SummaryView({
         auth={auth}
       />
       <div className="px-6 pb-8">
-        <div className="bg-white rounded-lg border border-slate-200 overflow-hidden">
-          <div className="flex items-center justify-end gap-2 px-3 py-2 border-b border-slate-100 bg-slate-50/50">
-            <div className="inline-flex items-center rounded-md border border-amber-200 bg-white overflow-hidden text-[12px] font-medium">
+        <div
+          className={
+            present
+              ? 'fixed inset-0 z-[500] bg-white flex flex-col'
+              : 'bg-white rounded-lg border border-slate-200 overflow-hidden'
+          }
+        >
+          {present && <style>{cssGhim}</style>}
+          <style ref={colStyleRef} />
+          <div
+            className={
+              'flex items-center gap-2 px-3 py-2 border-b border-slate-100 bg-slate-50/50 ' +
+              (present ? 'flex-wrap' : 'justify-end')
+            }
+          >
+            {present && (
+              <div className="mr-auto min-w-0 pr-2">
+                <div className="text-[15px] font-bold text-slate-800 truncate">
+                  Tổng hợp theo PS · {viewMode === 'money' ? 'Doanh thu' : 'Số lượng'} · so với{' '}
+                  {base === 'dn' ? 'Target đầu năm' : 'KH update'}
+                </div>
+                <div className="text-[11.5px] text-slate-500 truncate">
+                  {moTaLoc}
+                  {ngayCapNhat ? ` · Dữ liệu cập nhật đến ngày ${ngayCapNhat}` : ''}
+                </div>
+              </div>
+            )}
+            {!present && <div className="inline-flex items-center rounded-md border border-amber-200 bg-white overflow-hidden text-[12px] font-medium">
               <button
                 onClick={xuatGiaiTrinh}
                 disabled={xuatGt}
@@ -569,7 +796,7 @@ export function SummaryView({
                   </option>
                 ))}
               </select>
-            </div>
+            </div>}
             <div className="inline-flex items-center rounded-md border border-slate-200 bg-white overflow-hidden text-[12px] font-medium">
               <span className="px-2.5 py-1.5 text-slate-400 border-r border-slate-200">So TH với</span>
               {[
@@ -609,9 +836,78 @@ export function SummaryView({
             >
               {showMonths ? '▾ Thu gọn theo tháng' : '▸ Chi tiết theo tháng'}
             </button>
+            <CotMenu an={cotAn} onDoi={datCotAn} base={base} isAdmin={isAdmin} present={present} btn={btn} />
+            {present ? (
+              <React.Fragment>
+                <div className="inline-flex items-center rounded-md border border-slate-200 bg-white overflow-hidden text-[12px] font-medium">
+                  <button
+                    onClick={() => doiZoom(-1)}
+                    title="Thu nhỏ (phím −, hoặc Ctrl + lăn chuột)"
+                    className="px-2.5 py-1.5 text-slate-600 hover:bg-slate-50"
+                  >
+                    −
+                  </button>
+                  <span className="px-2 py-1.5 min-w-[52px] text-center tabular-nums text-slate-700 border-x border-slate-200">
+                    {Math.round(zoom * 100)}%
+                  </span>
+                  <button
+                    onClick={() => doiZoom(1)}
+                    title="Phóng to (phím +, hoặc Ctrl + lăn chuột)"
+                    className="px-2.5 py-1.5 text-slate-600 hover:bg-slate-50"
+                  >
+                    +
+                  </button>
+                  <button
+                    onClick={() => setFit(true)}
+                    title="Vừa khít bề ngang màn hình (phím 0)"
+                    className={
+                      'px-2.5 py-1.5 border-l border-slate-200 ' +
+                      (fit ? 'bg-emerald-600 text-white' : 'text-slate-600 hover:bg-slate-50')
+                    }
+                  >
+                    ↔ Vừa khít
+                  </button>
+                </div>
+                <button
+                  onClick={() => setSpot((v) => !v)}
+                  title="Click vào ô số của một dòng để ghim (tô vàng), click lại để bỏ. Spotlight làm mờ mọi dòng chưa ghim (phím S)."
+                  className={
+                    btn + (spot ? ' !bg-amber-500 !text-white !border-amber-500' : '')
+                  }
+                >
+                  🔦 Spotlight
+                </button>
+                {pins.size > 0 && (
+                  <button onClick={() => setPins(new Set())} title="Bỏ hết dòng đã ghim (phím C)" className={btn}>
+                    ✕ Bỏ ghim ({pins.size})
+                  </button>
+                )}
+                <button onClick={thoatTrinhChieu} title="Thoát trình chiếu (Esc)" className={btn}>
+                  ⤫ Thoát
+                </button>
+              </React.Fragment>
+            ) : (
+              <button
+                onClick={batTrinhChieu}
+                title="Trình chiếu toàn màn hình: phóng to, ẩn cột, ghim dòng (phím F)"
+                className={btn}
+              >
+                🖥 Trình chiếu
+              </button>
+            )}
           </div>
-          <div ref={boxRef} className="overflow-auto summary-scroll">
-            <table className="w-full border-collapse sticky-head">
+          <div
+            ref={boxRef}
+            className={'overflow-auto summary-scroll' + (present ? ' pres-box flex-1 min-h-0' : '')}
+          >
+            <table
+              ref={tblRef}
+              className={'border-collapse sticky-head' + (present ? ' pres-tbl' : ' w-full')}
+              style={present ? { zoom: zoomEff, width: 'max-content' } : undefined}
+              onClickCapture={onTblClickCap}
+              onMouseOver={present ? onTblOver : undefined}
+              onMouseLeave={present ? onTblLeave : undefined}
+            >
               <thead>
                 <SummaryHead />
               </thead>
@@ -619,12 +915,12 @@ export function SummaryView({
                 {data.regions.map((rg) => (
                   <SummaryRegionRow key={rg.region} reg={rg} />
                 ))}
-                <tr className="bg-slate-800 text-white font-semibold">
+                <tr data-k="TỔNG CỘNG" className="bg-slate-800 text-white font-semibold">
                   <td className="px-3 py-2.5 text-[12.5px] border-t-2 border-slate-900 sticky left-0 z-10 bg-slate-800">
                     TỔNG CỘNG
                   </td>
                   <StatCells d={g} dark />
-                  <td className="px-4 py-2.5" />
+                  {vis('gt') && <td className="px-4 py-2.5" />}
                 </tr>
               </tbody>
             </table>
@@ -670,6 +966,72 @@ let SUM_SHOW_MONTHS = false;
 let SUM_VIEW_MODE = 'money'; // 'money' | 'qty'
 let SUM_BASE = 'upd'; // 'upd' (KH update) | 'dn' (Target đầu năm)
 let SUM_SHOW_DG = false; // cột Đánh giá dự kiến — chỉ admin
+// ===== Ẩn / hiện cột (màn thường và chế độ trình chiếu lưu riêng) =====
+// SummaryView set SUM_HIDE trước khi render header / dòng, như các biến ở trên.
+let SUM_HIDE = new Set();
+const vis = (k) => !SUM_HIDE.has(k);
+const demCot = (keys) => keys.filter((k) => k && vis(k)).length;
+// Lọc một nhóm cột [[khoá, phần tử], …] theo SUM_HIDE; cột cuối còn hiện nhận
+// đường kẻ đóng nhóm (`dong`) để nhóm vẫn có vạch ngăn khi ẩn bớt cột cuối.
+const nhomCot = (items, dong) => {
+  const v = items.filter((x) => x && vis(x[0])).map((x) => x[1]);
+  if (v.length && dong) {
+    const i = v.length - 1;
+    v[i] = React.cloneElement(v[i], { className: v[i].props.className + ' ' + dong });
+  }
+  return v;
+};
+const COT_THANG = ['mk', 'ma', 'mp'];
+const COT_YTD = ['yk', 'ya', 'yp', 'ytd', 'ykp', 'ycl'];
+const cotTarget = () => (SUM_BASE === 'dn' ? ['dt', 'du', 'ch', 'kl'] : ['dt', 'du', 'dp', 'ch', 'kl']);
+const COT_QUOTA = ['q14', 'qup', HIEN_HET_HIEU_LUC && 'qhet', 'q', 'qth', 'qav', 'qdm'].filter(Boolean);
+// Danh sách cột cho menu "Cột": nhãn theo mốc so sánh đang chọn.
+const cotNhom = (base, isAdmin) => [
+  { ten: 'Theo tháng', cot: [['mk', base === 'dn' ? 'Target tháng' : 'KH tháng'], ['ma', 'TH tháng'], ['mp', '% TH tháng']] },
+  {
+    ten: 'Luỹ kế YTD',
+    cot: [
+      ['yk', base === 'dn' ? 'Target YTD' : 'KH YTD'], ['ya', 'TH YTD'], ['yp', '% TH YTD'],
+      ['ytd', 'Tốc độ TH YTD'], ['ykp', base === 'dn' ? 'Tốc độ Target YTD' : 'Tốc độ KH YTD'], ['ycl', 'CL tốc độ'],
+    ],
+  },
+  {
+    ten: base === 'dn' ? 'Cả năm' : 'Target',
+    cot: [
+      ['dt', 'Target đầu năm'],
+      ['du', base === 'dn' ? 'TH YTD' : 'DThu dự kiến'],
+      ...(base === 'dn' ? [] : [['dp', '% Dự kiến / Target']]),
+      ['ch', base === 'dn' ? '% HT năm' : 'Chênh lệch'],
+      ['kl', base === 'dn' ? 'Còn lại' : 'KH còn lại'],
+    ],
+  },
+  {
+    ten: 'Quota',
+    cot: [
+      ['q14', 'On hand'], ['qup', 'Upcoming'], ...(HIEN_HET_HIEU_LUC ? [['qhet', 'Hết HL']] : []),
+      ['q', 'Tổng quota'], ['qth', 'TH YTD'], ['qav', 'Khả dụng'], ['qdm', NHAN_KD_DM],
+    ],
+  },
+  { ten: 'Khác', cot: [...(isAdmin ? [['dg', 'Đánh giá']] : []), ['gt', 'Giải trình']] },
+];
+// Bộ cột dựng sẵn = danh sách khoá cột bị ẩn.
+const BO_COT = {
+  baocao: { ten: 'Báo cáo sếp', an: ['ytd', 'ykp', 'q14', 'qup', 'qhet', 'q', 'qth', 'qav', 'qdm', 'dg', 'gt'] },
+  quota: {
+    ten: 'Quota',
+    an: ['mk', 'ma', 'mp', 'yk', 'ya', 'yp', 'ytd', 'ykp', 'ycl', 'dt', 'dp', 'ch', 'kl', 'qhet', 'dg', 'gt'],
+  },
+  daydu: { ten: 'Đầy đủ', an: [] },
+};
+const LS_COT_AN = { thuong: 'sumps.cotAn.thuong', trinhChieu: 'sumps.cotAn.trinhChieu' };
+const docCotAn = (k, macDinh) => {
+  try {
+    const v = JSON.parse(localStorage.getItem(k));
+    return Array.isArray(v) ? v : macDinh;
+  } catch {
+    return macDinh;
+  }
+};
 const baseLbl = () => (SUM_BASE === 'dn' ? 'Target' : 'KH');
 const fmtSL = (v) => (!v ? '—' : Math.round(v).toLocaleString('en-US'));
 // Các cột tháng hiển thị: mặc định chỉ tháng hiện tại; bấm "Chi tiết theo tháng" thì hiện cả 12.
@@ -680,12 +1042,90 @@ const sumMonthIdxs = () =>
       ? [getCurIdx()]
       : [];
 
+// Menu chọn cột: bộ dựng sẵn + checkbox theo nhóm. `an` = khoá cột đang ẩn.
+function CotMenu({ an, onDoi, base, isAdmin, present, btn }) {
+  const [mo, setMo] = useState(false);
+  const ref = useRef(null);
+  useEffect(() => setMo(false), [present]); // đổi chế độ thì đóng menu (bộ cột khác nhau)
+  useEffect(() => {
+    if (!mo) return;
+    const h = (e) => {
+      if (ref.current && !ref.current.contains(e.target)) setMo(false);
+    };
+    document.addEventListener('mousedown', h);
+    return () => document.removeEventListener('mousedown', h);
+  }, [mo]);
+  const anSet = new Set(an);
+  const nhom = cotNhom(base, isAdmin);
+  const soAn = nhom.flatMap((g) => g.cot).filter(([k]) => anSet.has(k)).length;
+  const doi = (keys, hien) => {
+    const s1 = new Set(an);
+    keys.forEach((k) => (hien ? s1.delete(k) : s1.add(k)));
+    onDoi([...s1]);
+  };
+  return (
+    <div ref={ref} className="relative">
+      <button onClick={() => setMo((v) => !v)} title="Chọn cột hiển thị" className={btn}>
+        ☰ Cột{soAn ? ` (ẩn ${soAn})` : ''} ▾
+      </button>
+      {mo && (
+        <div className="absolute right-0 top-full mt-1 z-[60] w-[280px] max-h-[70vh] overflow-auto bg-white border border-slate-200 rounded-lg shadow-lg p-2 text-[12px]">
+          <div className="text-[10.5px] uppercase tracking-wide text-slate-400 px-1 pb-1">Bộ cột</div>
+          <div className="flex flex-wrap gap-1 pb-2 mb-1 border-b border-slate-100">
+            {Object.entries(BO_COT).map(([id, b]) => (
+              <button
+                key={id}
+                onClick={() => onDoi(b.an)}
+                className="px-2 py-1 rounded border border-slate-200 text-slate-600 hover:bg-slate-50"
+              >
+                {b.ten}
+              </button>
+            ))}
+          </div>
+          {nhom.map((g) => {
+            const keys = g.cot.map((c) => c[0]);
+            const nHien = keys.filter((k) => !anSet.has(k)).length;
+            return (
+              <div key={g.ten} className="py-1">
+                <label className="flex items-center gap-2 px-1 font-semibold text-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={nHien === keys.length}
+                    ref={(el) => {
+                      if (el) el.indeterminate = nHien > 0 && nHien < keys.length;
+                    }}
+                    onChange={(e) => doi(keys, e.target.checked)}
+                  />
+                  {g.ten}
+                </label>
+                <div className="pl-6">
+                  {g.cot.map(([k, ten]) => (
+                    <label key={k} className="flex items-center gap-2 py-0.5 text-slate-600 cursor-pointer">
+                      <input type="checkbox" checked={!anSet.has(k)} onChange={(e) => doi([k], e.target.checked)} />
+                      {ten}
+                    </label>
+                  ))}
+                </div>
+              </div>
+            );
+          })}
+          <div className="pt-1.5 mt-1 border-t border-slate-100 text-[10.5px] text-slate-400 px-1">
+            Áp cho {present ? 'chế độ trình chiếu' : 'màn thường'} (hai chế độ lưu riêng, trên máy này). Xuất Excel vẫn đủ cột.
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 // Header 2 tầng cho màn Tổng hợp theo PS.
 function SummaryHead() {
   const base =
     'font-semibold uppercase tracking-wide border-b border-slate-200';
   const monthThOf = (i) => {
     const m = MONTH_LABELS[i];
+    const n = moHasAct(i) ? demCot(COT_THANG) : demCot(['mk']);
+    if (!n) return null;
     const tone =
       MONTHS[i] < CURRENT_MONTH
         ? 'bg-teal-50/60 text-teal-700'
@@ -695,7 +1135,7 @@ function SummaryHead() {
     return (
       <th
         key={'mh' + i}
-        colSpan={moHasAct(i) ? 3 : undefined}
+        colSpan={moHasAct(i) ? n : undefined}
         rowSpan={moHasAct(i) ? undefined : 2}
         className={`px-2 py-1.5 text-[10px] ${base} border-r align-bottom ${moHasAct(i) ? 'text-center' : 'text-right'} ${tone}`}
       >
@@ -703,66 +1143,66 @@ function SummaryHead() {
       </th>
     );
   };
-  const sub = (key, tone, pctLabel = '%') => [
-    <th
+  const sub = (key, tone, pctLabel = '%') => nhomCot([
+    ['mk', <th
       key={key + 'k'}
       className={`px-2 py-1 text-right text-[9.5px] font-medium uppercase text-slate-500 border-b border-slate-200 ${tone}`}
     >
       {baseLbl()}
-    </th>,
-    <th
+    </th>],
+    ['ma', <th
       key={key + 'a'}
       className={`px-2 py-1 text-right text-[9.5px] font-medium uppercase text-green-600 border-b border-slate-200 ${tone}`}
     >
       TH
-    </th>,
-    <th
+    </th>],
+    ['mp', <th
       key={key + 'p'}
       className={`px-2 py-1 text-right text-[9.5px] font-medium uppercase text-slate-500 border-r border-b border-slate-200 whitespace-nowrap ${tone}`}
     >
       {pctLabel}
-    </th>,
-  ];
+    </th>],
+  ], 'border-r');
   // Nhóm Luỹ kế YTD: KH · TH · % TH YTD · tốc độ TH YTD · tốc độ KH YTD · CL tốc độ (chỉ cột cuối có border-r đóng nhóm).
   const ybg = 'bg-amber-50/40';
-  const ytdSub = [
-    <th
+  const ytdSub = nhomCot([
+    ['yk', <th
       key="ytk"
       className={`px-2 py-1 text-right text-[9.5px] font-medium uppercase text-slate-500 border-b border-slate-200 ${ybg}`}
     >
       {baseLbl()}
-    </th>,
-    <th
+    </th>],
+    ['ya', <th
       key="yta"
       className={`px-2 py-1 text-right text-[9.5px] font-medium uppercase text-green-600 border-b border-slate-200 ${ybg}`}
     >
       TH
-    </th>,
-    <th
+    </th>],
+    ['yp', <th
       key="ytp"
       className={`px-2 py-1 text-right text-[9.5px] font-medium uppercase text-slate-500 border-b border-slate-200 whitespace-nowrap ${ybg}`}
     >
       % TH YTD
-    </th>,
-    <th
+    </th>],
+    ['ytd', <th
       key="yttd"
       className={`px-2 py-1 text-right text-[9.5px] font-medium uppercase text-slate-500 border-b border-slate-200 whitespace-nowrap ${ybg}`}
     >
       tốc độ TH YTD
-    </th>,
-    <th
+    </th>],
+    ['ykp', <th
       key="ytkp"
       className={`px-2 py-1 text-right text-[9.5px] font-medium uppercase text-slate-500 border-b border-slate-200 whitespace-nowrap ${ybg}`}
     >
       tốc độ {baseLbl()} YTD
-    </th>,
-    <th
+    </th>],
+    ['ycl', <th
       key="ytcl"
       className={`px-2 py-1 text-right text-[9.5px] font-medium uppercase text-slate-500 border-r border-b border-slate-200 whitespace-nowrap ${ybg}`}
     >
       CL tốc độ
-    </th>,
-  ];
+    </th>],
+  ], 'border-r');
   return (
     <React.Fragment>
       {React.createElement(
@@ -775,26 +1215,29 @@ function SummaryHead() {
         >
           Miền / PS / Khách hàng
         </th>,
-        ...sumMonthIdxs().map(monthThOf),
-        <th
-          colSpan={6}
+        ...sumMonthIdxs().map(monthThOf).filter(Boolean),
+        demCot(COT_YTD) > 0 && <th
+          key="gytd"
+          colSpan={demCot(COT_YTD)}
           className="px-3 py-1.5 text-center text-[11px] font-bold uppercase tracking-wide text-amber-800 border-r border-b border-slate-200 bg-amber-50/60"
         >
           Luỹ kế YTD
         </th>,
-        <th
-          colSpan={SUM_BASE === 'dn' ? 4 : 5}
+        demCot(cotTarget()) > 0 && <th
+          key="gtg"
+          colSpan={demCot(cotTarget())}
           className="px-3 py-1.5 text-center text-[11px] font-bold uppercase tracking-wide text-emerald-800 border-r border-b border-slate-200 bg-emerald-50/60"
         >
           {SUM_BASE === 'dn' ? 'Cả năm' : 'Target'}
         </th>,
-        <th
-          colSpan={HIEN_HET_HIEU_LUC ? 7 : 6}
+        demCot(COT_QUOTA) > 0 && <th
+          key="gq"
+          colSpan={demCot(COT_QUOTA)}
           className="px-3 py-1.5 text-center text-[11px] font-bold uppercase tracking-wide text-teal-800 border-r border-b border-slate-200 bg-teal-50/60"
         >
           Quota
         </th>,
-        SUM_SHOW_DG && <th
+        SUM_SHOW_DG && vis('dg') && <th
           key="dg"
           rowSpan={2}
           title="Đánh giá DThu dự kiến theo PS × KH × nhóm SP (không xét BV tư). Dthu tiêu chuẩn = quota định mức cả năm. Ô màu: % dự kiến / target (ngưỡng 90%) × % dự kiến / Dthu tiêu chuẩn (90–110%). ⚠ = dồn cuối năm, ? = quota thầu cũ chiếm > 50% nên kết luận chưa chắc. Cấp trên đếm số nhóm theo màu."
@@ -803,7 +1246,8 @@ function SummaryHead() {
         >
           Đánh giá
         </th>,
-        <th
+        vis('gt') && <th
+          key="gt"
           rowSpan={2}
           className={`px-2 py-2 text-center text-[11px] ${base} text-amber-700 align-bottom`}
           style={{ width: 90 }}
@@ -820,81 +1264,85 @@ function SummaryHead() {
             : [],
         ),
         ...ytdSub,
-        <th
+        ...nhomCot([
+        ['dt', <th
           key="tdt"
           className={`px-2 py-1 text-right text-[9.5px] font-medium uppercase text-emerald-700 border-b border-slate-200 bg-emerald-50/40 whitespace-nowrap`}
         >
           {SUM_VIEW_MODE === 'qty' ? 'SL đầu năm' : 'Target đầu năm'}
-        </th>,
-        <th
+        </th>],
+        ['du', <th
           key="tdu"
           className={`px-2 py-1 text-right text-[9.5px] font-medium uppercase text-blue-600 border-b border-slate-200 bg-emerald-50/40 whitespace-nowrap`}
         >
           {SUM_BASE === 'dn' ? 'TH YTD' : SUM_VIEW_MODE === 'qty' ? 'SL dự kiến' : 'DThu dự kiến'}
-        </th>,
-        SUM_BASE !== 'dn' && <th
+        </th>],
+        SUM_BASE !== 'dn' && ['dp', <th
           key="tpct"
           title={SUM_VIEW_MODE === 'qty' ? 'SL dự kiến / SL đầu năm' : 'DThu dự kiến / Target đầu năm'}
           className={`px-2 py-1 text-right text-[9.5px] font-medium uppercase text-emerald-700 border-b border-slate-200 bg-emerald-50/40 whitespace-nowrap`}
         >
           {SUM_VIEW_MODE === 'qty' ? '% Dự kiến / SL ĐN' : '% Dự kiến / Target'}
-        </th>,
-        <th
+        </th>],
+        ['ch', <th
           key="tch"
           className={`px-2 py-1 text-right text-[9.5px] font-medium uppercase text-emerald-700 border-b border-slate-200 bg-emerald-50/40 whitespace-nowrap`}
         >
           {SUM_BASE === 'dn' ? '% HT năm' : 'Chênh lệch'}
-        </th>,
-        <th
+        </th>],
+        ['kl', <th
           key="tkl"
           className={`px-2 py-1 text-right text-[9.5px] font-medium uppercase text-purple-600 border-r border-b border-slate-200 bg-emerald-50/40 whitespace-nowrap`}
         >
           {SUM_BASE === 'dn' ? 'Còn lại' : 'KH còn lại'}
-        </th>,
-        <th
+        </th>],
+        ], 'border-r'),
+        ...nhomCot([
+        ['q14', <th
           key="qq14"
           className={`px-2 py-1 text-right text-[9.5px] font-medium uppercase text-teal-700 border-b border-slate-200 bg-teal-50/40 whitespace-nowrap`}
         >
           On hand
-        </th>,
-        <th
+        </th>],
+        ['qup', <th
           key="qqup"
           className={`px-2 py-1 text-right text-[9.5px] font-medium uppercase text-teal-700 border-b border-slate-200 bg-teal-50/40 whitespace-nowrap`}
         >
           Upcoming
-        </th>,
-        HIEN_HET_HIEU_LUC && <th
+        </th>],
+        HIEN_HET_HIEU_LUC && ['qhet', <th
           key="qqhet"
           title="Quota của đợt đã quá tháng hết hiệu lực (tháng thầu + 3 + hiệu lực − 1). Không tính vào Tổng quota / Khả dụng."
           className={`px-2 py-1 text-right text-[9.5px] font-medium uppercase text-red-600 border-b border-slate-200 bg-teal-50/40 whitespace-nowrap`}
         >
           Hết HL
-        </th>,
-        <th
+        </th>],
+        ['q', <th
           key="qqfy"
           className={`px-2 py-1 text-right text-[9.5px] font-medium uppercase text-teal-700 border-b border-slate-200 bg-teal-50/40 whitespace-nowrap`}
         >
           Tổng quota
-        </th>,
-        <th
+        </th>],
+        ['qth', <th
           key="qqth"
           className={`px-2 py-1 text-right text-[9.5px] font-medium uppercase text-green-600 border-b border-slate-200 bg-teal-50/40 whitespace-nowrap`}
         >
           TH YTD
-        </th>,
-        <th
+        </th>],
+        ['qav', <th
           key="qqav"
           className={`px-2 py-1 text-right text-[9.5px] font-medium uppercase text-teal-700 border-b border-slate-200 bg-teal-50/40 whitespace-nowrap`}
         >
           Khả dụng
-        </th>,
-        <th
+        </th>],
+        ['qdm', <th
           key="qqdm"
           title="Khả dụng định mức = quota 1.4 (thầu cũ: đợt đã khớp HĐ lấy quota × số tháng hiệu lực trong năm / số tháng hiệu lực còn lại từ đầu năm; chưa khớp HĐ tính đủ) + phần quota thầu chính / BS dùng được trong năm tài chính (quota × số tháng hiệu lực trong năm / hiệu lực; chưa liên kết HĐ thì hiệu lực tính từ tháng thầu + 3) − TH YTD. Đợt đã hết hạn trước tháng hiện tại chỉ tính phần đã bán trong hạn. BV tư âm tính là 0."
-          className={`px-2 py-1 text-right text-[9.5px] font-medium uppercase text-teal-700 border-r border-b border-slate-200 bg-teal-50/40 whitespace-nowrap`}
+          className={`px-2 py-1 text-right text-[9.5px] font-medium uppercase text-purple-600 border-r border-b border-slate-200 bg-teal-50/40 whitespace-nowrap`}
         >
           {NHAN_KD_DM}
-        </th>,
+        </th>],
+        ], 'border-r'),
       )}
     </React.Fragment>
   );
@@ -954,24 +1402,20 @@ function StatCells({ d, size, dark }) {
     const bg = dark ? '' : moBgSum(i);
     const kh = moKh[i], act = moAct[i];
     if (!moHasAct(i)) {
-      cells.push(
+      if (vis('mk')) cells.push(
         <td key={'k' + i} className={`px-2 ${p} text-right tabular-nums border-r border-slate-100 ${base} ${bg}`}>
           {fmt(kh)}
         </td>,
       );
       continue;
     }
-    cells.push(
-      <td key={'k' + i} className={`px-2 ${p} text-right tabular-nums ${base} ${bg}`}>{fmt(kh)}</td>,
-    );
-    cells.push(
-      <td key={'a' + i} className={`px-2 ${p} text-right tabular-nums ${green} ${bg}`}>{fmt(act)}</td>,
-    );
-    cells.push(
-      <td key={'pc' + i} className={`px-2 ${p} text-right tabular-nums border-r border-slate-200 ${dark ? 'text-slate-300' : pctClsSum(act, kh)} ${bg}`}>
+    cells.push(...nhomCot([
+      ['mk', <td key={'k' + i} className={`px-2 ${p} text-right tabular-nums ${base} ${bg}`}>{fmt(kh)}</td>],
+      ['ma', <td key={'a' + i} className={`px-2 ${p} text-right tabular-nums ${green} ${bg}`}>{fmt(act)}</td>],
+      ['mp', <td key={'pc' + i} className={`px-2 ${p} text-right tabular-nums border-r border-slate-200 ${dark ? 'text-slate-300' : pctClsSum(act, kh)} ${bg}`}>
         {pctTxtSum(act, kh)}
-      </td>,
-    );
+      </td>],
+    ], 'border-r border-slate-200'));
   }
   // --- Luỹ kế YTD ---
   const ybg = dark ? '' : 'bg-amber-50/40';
@@ -979,102 +1423,72 @@ function StatCells({ d, size, dark }) {
   const tdKh = dtUpdV > 0 ? khYtdV / dtUpdV : null;
   const clVal = tdTh != null && tdKh != null ? Math.round((tdTh - tdKh) * 100) : null;
   const clCol = dark ? 'text-slate-300' : chCls(clVal || 0);
-  cells.push(
-    <td key="yk" className={`px-3 ${p} text-right tabular-nums font-medium ${base} ${ybg}`}>{fmt(khYtdV)}</td>,
-  );
-  cells.push(
-    <td key="ya" className={`px-3 ${p} text-right tabular-nums font-medium ${green} ${ybg}`}>{fmt(dtYtdV)}</td>,
-  );
-  cells.push(
-    <td key="yp" className={`px-3 ${p} text-right tabular-nums font-semibold ${dark ? 'text-slate-300' : pctClsSum(dtYtdV, khYtdV)} ${ybg}`}>
+  cells.push(...nhomCot([
+    ['yk', <td key="yk" className={`px-3 ${p} text-right tabular-nums font-medium ${base} ${ybg}`}>{fmt(khYtdV)}</td>],
+    ['ya', <td key="ya" className={`px-3 ${p} text-right tabular-nums font-medium ${green} ${ybg}`}>{fmt(dtYtdV)}</td>],
+    ['yp', <td key="yp" className={`px-3 ${p} text-right tabular-nums font-semibold ${dark ? 'text-slate-300' : pctClsSum(dtYtdV, khYtdV)} ${ybg}`}>
       {pctTxtSum(dtYtdV, khYtdV)}
-    </td>,
-  );
-  cells.push(
-    <td key="ytd" className={`px-3 ${p} text-right tabular-nums font-medium ${dark ? 'text-slate-300' : 'text-slate-500'} ${ybg}`}>
+    </td>],
+    ['ytd', <td key="ytd" className={`px-3 ${p} text-right tabular-nums font-medium ${dark ? 'text-slate-300' : 'text-slate-500'} ${ybg}`}>
       {pctTxtSum(dtYtdV, dtUpdV)}
-    </td>,
-  );
-  cells.push(
-    <td key="ykp" className={`px-3 ${p} text-right tabular-nums font-medium ${dark ? 'text-slate-300' : 'text-slate-500'} ${ybg}`}>
+    </td>],
+    ['ykp', <td key="ykp" className={`px-3 ${p} text-right tabular-nums font-medium ${dark ? 'text-slate-300' : 'text-slate-500'} ${ybg}`}>
       {pctTxtSum(khYtdV, dtUpdV)}
-    </td>,
-  );
-  cells.push(
-    <td key="ycl" className={`px-3 ${p} text-right tabular-nums font-semibold border-r border-slate-200 ${clCol} ${ybg}`}>
+    </td>],
+    ['ycl', <td key="ycl" className={`px-3 ${p} text-right tabular-nums font-semibold border-r border-slate-200 ${clCol} ${ybg}`}>
       {clVal == null ? '—' : (clVal > 0 ? '+' : '') + clVal + '%'}
-    </td>,
-  );
+    </td>],
+  ], 'border-r border-slate-200'));
   // --- Target ---
   const tbg = dark ? '' : 'bg-emerald-50/30';
   if (isDn) {
     // Cả năm theo Target đầu năm: Target · TH YTD · % hoàn thành năm · còn lại phải làm
     const conLai = (dtV || 0) - (dtYtdV || 0);
-    cells.push(
-      <td key="dt" className={`px-3 ${p} text-right tabular-nums font-medium ${base} ${tbg}`}>{fmt(dtV)}</td>,
-      <td key="du" className={`px-3 ${p} text-right tabular-nums font-medium ${green} ${tbg}`}>{fmt(dtYtdV)}</td>,
-      <td key="ch" className={`px-3 ${p} text-right tabular-nums font-semibold ${dark ? 'text-slate-300' : 'text-slate-600'} ${tbg}`}>
+    cells.push(...nhomCot([
+      ['dt', <td key="dt" className={`px-3 ${p} text-right tabular-nums font-medium ${base} ${tbg}`}>{fmt(dtV)}</td>],
+      ['du', <td key="du" className={`px-3 ${p} text-right tabular-nums font-medium ${green} ${tbg}`}>{fmt(dtYtdV)}</td>],
+      ['ch', <td key="ch" className={`px-3 ${p} text-right tabular-nums font-semibold ${dark ? 'text-slate-300' : 'text-slate-600'} ${tbg}`}>
         {pctTxtSum(dtYtdV, dtV)}
-      </td>,
-      <td key="kl" className={`px-3 ${p} text-right tabular-nums font-medium border-r border-slate-200 ${dark ? 'text-purple-200' : 'text-purple-600'} ${tbg}`}>
+      </td>],
+      ['kl', <td key="kl" className={`px-3 ${p} text-right tabular-nums font-medium border-r border-slate-200 ${dark ? 'text-purple-200' : 'text-purple-600'} ${tbg}`}>
         {isQty ? fmtSL(conLai) : MASK_MONEY ? '•••' : moneyTy3(conLai)}
-      </td>,
-    );
+      </td>],
+    ], 'border-r border-slate-200'));
   } else {
   const ch =(dtUpdV || 0) - (dtV || 0);
   const chCol = dark ? (ch > 0 ? 'text-emerald-300' : ch < 0 ? 'text-red-300' : '') : chCls(ch);
-  cells.push(
-    <td key="dt" className={`px-3 ${p} text-right tabular-nums font-medium ${base} ${tbg}`}>{fmt(dtV)}</td>,
-  );
-  cells.push(
-    <td key="du" className={`px-3 ${p} text-right tabular-nums font-medium ${blue} ${tbg}`}>{fmt(dtUpdV)}</td>,
-  );
-  // % Dthu dự kiến / Target đầu năm — xanh khi ≥ 90%, đỏ khi dưới
-  cells.push(
-    <td key="dp" className={`px-3 ${p} text-right tabular-nums font-semibold ${dark ? 'text-slate-300' : pctClsSum(dtUpdV || 0, dtV)} ${tbg}`}>
-      {pctTxtSum(dtUpdV || 0, dtV)}
-    </td>,
-  );
-  cells.push(
-    <td key="ch" className={`px-3 ${p} text-right tabular-nums font-semibold ${chCol} ${tbg}`}>{fmtCh(ch)}</td>,
-  );
   const khConLai = (dtUpdV || 0) - (dtYtdV || 0);
   const klCol = dark ? 'text-purple-200' : 'text-purple-600';
-  cells.push(
-    <td key="kl" className={`px-3 ${p} text-right tabular-nums font-medium border-r border-slate-200 ${klCol} ${tbg}`}>
+  cells.push(...nhomCot([
+    ['dt', <td key="dt" className={`px-3 ${p} text-right tabular-nums font-medium ${base} ${tbg}`}>{fmt(dtV)}</td>],
+    ['du', <td key="du" className={`px-3 ${p} text-right tabular-nums font-medium ${blue} ${tbg}`}>{fmt(dtUpdV)}</td>],
+    // % Dthu dự kiến / Target đầu năm — xanh khi ≥ 90%, đỏ khi dưới
+    ['dp', <td key="dp" className={`px-3 ${p} text-right tabular-nums font-semibold ${dark ? 'text-slate-300' : pctClsSum(dtUpdV || 0, dtV)} ${tbg}`}>
+      {pctTxtSum(dtUpdV || 0, dtV)}
+    </td>],
+    ['ch', <td key="ch" className={`px-3 ${p} text-right tabular-nums font-semibold ${chCol} ${tbg}`}>{fmtCh(ch)}</td>],
+    ['kl', <td key="kl" className={`px-3 ${p} text-right tabular-nums font-medium border-r border-slate-200 ${klCol} ${tbg}`}>
       {isQty ? fmtSL(khConLai) : MASK_MONEY ? '•••' : moneyTy3(khConLai)}
-    </td>,
-  );
+    </td>],
+  ], 'border-r border-slate-200'));
   }
   // --- Quota ---
   const qbg = dark ? '' : 'bg-teal-50/30';
   const quotaRemain = qAvV; // on hand − TH YTD, BV tư âm đã tính là 0
-  cells.push(
-    <td key="q14" className={`px-3 ${p} text-right tabular-nums font-medium ${base} ${qbg}`}>{fmt(q14V)}</td>,
-  );
-  cells.push(
-    <td key="qup" className={`px-3 ${p} text-right tabular-nums font-medium ${base} ${qbg}`}>{fmt(qUpV)}</td>,
-  );
-  if (HIEN_HET_HIEU_LUC) cells.push(
-    <td key="qhet" className={`px-3 ${p} text-right tabular-nums font-medium ${dark ? 'text-red-200' : 'text-red-500'} ${qbg}`}>{fmt(qHetV)}</td>,
-  );
-  cells.push(
-    <td key="q" className={`px-3 ${p} text-right tabular-nums font-medium ${base} ${qbg}`}>{fmt(qFYV)}</td>,
-  );
-  cells.push(
-    <td key="qth" className={`px-3 ${p} text-right tabular-nums font-medium ${green} ${qbg}`}>{fmt(dtYtdV)}</td>,
-  );
-  cells.push(
-    <td key="qav" className={`px-3 ${p} text-right tabular-nums font-medium ${quotaRemain == null ? (dark ? 'text-slate-500' : 'text-slate-300') : base} ${qbg}`}>
+  cells.push(...nhomCot([
+    ['q14', <td key="q14" className={`px-3 ${p} text-right tabular-nums font-medium ${base} ${qbg}`}>{fmt(q14V)}</td>],
+    ['qup', <td key="qup" className={`px-3 ${p} text-right tabular-nums font-medium ${base} ${qbg}`}>{fmt(qUpV)}</td>],
+    HIEN_HET_HIEU_LUC && ['qhet', <td key="qhet" className={`px-3 ${p} text-right tabular-nums font-medium ${dark ? 'text-red-200' : 'text-red-500'} ${qbg}`}>{fmt(qHetV)}</td>],
+    ['q', <td key="q" className={`px-3 ${p} text-right tabular-nums font-medium ${base} ${qbg}`}>{fmt(qFYV)}</td>],
+    ['qth', <td key="qth" className={`px-3 ${p} text-right tabular-nums font-medium ${green} ${qbg}`}>{fmt(dtYtdV)}</td>],
+    ['qav', <td key="qav" className={`px-3 ${p} text-right tabular-nums font-medium ${quotaRemain == null ? (dark ? 'text-slate-500' : 'text-slate-300') : base} ${qbg}`}>
       {quotaRemain == null ? '—' : fmt(quotaRemain)}
-    </td>,
-  );
-  cells.push(
-    <td key="qdm" className={`px-3 ${p} text-right tabular-nums font-medium border-r border-slate-100 ${qDmV == null ? (dark ? 'text-slate-500' : 'text-slate-300') : base} ${qbg}`}>
+    </td>],
+    ['qdm', <td key="qdm" className={`px-3 ${p} text-right tabular-nums font-medium border-r border-slate-100 ${qDmV == null ? (dark ? 'text-slate-500' : 'text-slate-300') : dark ? 'text-purple-200' : 'text-purple-600'} ${qbg}`}>
       {qDmV == null ? '—' : fmt(qDmV)}
-    </td>,
-  );
-  if (SUM_SHOW_DG) cells.push(<DgCell key="dg" d={d} p={p} dark={dark} />);
+    </td>],
+  ], 'border-r border-slate-100'));
+  if (SUM_SHOW_DG && vis('dg')) cells.push(<DgCell key="dg" d={d} p={p} dark={dark} />);
   return React.createElement(React.Fragment, null, ...cells);
 }
 // Ô Đánh giá dự kiến (chỉ admin). Nhóm SP: nhãn ma trận + cờ; cấp trên: đếm theo màu.
@@ -1143,6 +1557,7 @@ function SummaryRegionRow({ reg }) {
     <React.Fragment>
       <tr
         data-lv={0}
+        data-k={reg.region}
         className="bg-sky-50 hover:bg-sky-100 cursor-pointer border-b border-slate-200"
         onClick={() => setOpen(!open)}
       >
@@ -1157,18 +1572,20 @@ function SummaryRegionRow({ reg }) {
           </span>
         </td>
         <StatCells d={reg} />
-        <td className="border-b border-slate-100" />
+        {vis('gt') && <td className="border-b border-slate-100" />}
       </tr>
-      {open && reg.psList.map((ps) => <SummaryPSRow key={ps.ps} ps={ps} />)}
+      {open && reg.psList.map((ps) => <SummaryPSRow key={ps.ps} ps={ps} pk={reg.region} />)}
     </React.Fragment>
   );
 }
-function SummaryPSRow({ ps }) {
+function SummaryPSRow({ ps, pk: pk0 }) {
   const [open, setOpen] = useState(false);
+  const pk = pk0 + '›' + ps.ps;
   return (
     <React.Fragment>
       <tr
         data-lv={1}
+        data-k={pk}
         className="bg-slate-50 hover:bg-slate-100 cursor-pointer border-b border-slate-200"
         onClick={() => setOpen(!open)}
       >
@@ -1183,16 +1600,17 @@ function SummaryPSRow({ ps }) {
           </span>
         </td>
         <StatCells d={ps} />
-        <td className="border-b border-slate-100" />
+        {vis('gt') && <td className="border-b border-slate-100" />}
       </tr>
-      {open && ps.custs.map((c) => <SummaryCustRow key={c.cust} cust={c} />)}
+      {open && ps.custs.map((c) => <SummaryCustRow key={c.cust} cust={c} pk={pk} />)}
     </React.Fragment>
   );
 }
 // Cấp Khách hàng — mở ra để xem Nhóm sản phẩm bên dưới.
 // Riêng nhóm "Ngoài kế hoạch": con là các KH thật (depth+1), rồi mới tới Nhóm SP.
-function SummaryCustRow({ cust: c, depth = 0 }) {
+function SummaryCustRow({ cust: c, depth = 0, pk: pk0 }) {
   const [open, setOpen] = useState(false);
+  const pk = pk0 + '›' + c.cust + '#' + (c.custId || '');
   const subs = c.subs || [];
   const grps = c.grps || [];
   const hasKids = subs.length > 0 || grps.length > 0;
@@ -1200,6 +1618,7 @@ function SummaryCustRow({ cust: c, depth = 0 }) {
     <React.Fragment>
       <tr
         data-lv={2}
+        data-k={pk}
         className={
           (c.oop ? 'bg-amber-50/40' : 'bg-white') +
           ' hover:bg-slate-50/60 border-b border-slate-100' +
@@ -1243,27 +1662,29 @@ function SummaryCustRow({ cust: c, depth = 0 }) {
           </span>
         </td>
         <StatCells d={c} size="sm" />
-        <td className="border-b border-slate-100" />
+        {vis('gt') && <td className="border-b border-slate-100" />}
       </tr>
       {open &&
         (subs.length
           ? subs.map((s) => (
-              <SummaryCustRow key={s.cust} cust={s} depth={depth + 1} />
+              <SummaryCustRow key={s.cust} cust={s} depth={depth + 1} pk={pk} />
             ))
           : grps.map((gp) => (
-              <SummaryGroupRow key={gp.grp} grp={gp} depth={depth} />
+              <SummaryGroupRow key={gp.grp} grp={gp} depth={depth} pk={pk} />
             )))}
     </React.Fragment>
   );
 }
 // Cấp Nhóm sản phẩm — có thể mở ra để xem từng Sản phẩm bên dưới.
-function SummaryGroupRow({ grp: g, depth = 0 }) {
+function SummaryGroupRow({ grp: g, depth = 0, pk: pk0 }) {
   const [open, setOpen] = useState(false);
+  const pk = pk0 + '›' + g.grp;
   const hasKids = g.prods && g.prods.length > 0;
   return (
     <React.Fragment>
       <tr
         data-lv={3}
+        data-k={pk}
         className={
           'bg-slate-50 hover:bg-slate-100/60 border-b border-slate-100' +
           (hasKids ? ' cursor-pointer' : '')
@@ -1285,7 +1706,7 @@ function SummaryGroupRow({ grp: g, depth = 0 }) {
           </span>
         </td>
         <StatCells d={g} size="sm" />
-        <td className="px-1 py-1.5 text-center border-b border-slate-100">
+        {vis('gt') && <td className="px-1 py-1.5 text-center border-b border-slate-100">
           <button
             className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[11px] font-medium rounded border border-amber-200 text-amber-700 bg-white hover:bg-amber-50 whitespace-nowrap"
             onClick={(e) => {
@@ -1296,12 +1717,13 @@ function SummaryGroupRow({ grp: g, depth = 0 }) {
           >
             📝
           </button>
-        </td>
+        </td>}
       </tr>
       {open &&
         g.prods.map((p, i) => (
           <tr
             key={p.mset + '||' + p.prod + '||' + i}
+            data-k={pk + '›' + p.mset + '|' + p.prod + '|' + i}
             className="hover:bg-slate-50/40 border-b border-slate-100"
           >
             <td className="px-3 py-1.5 text-[11.5px] text-slate-500 border-r border-slate-100 sticky left-0 z-10 bg-white">
@@ -1315,7 +1737,7 @@ function SummaryGroupRow({ grp: g, depth = 0 }) {
               </div>
             </td>
             <StatCells d={p} size="sm" />
-            <td className="border-b border-slate-100" />
+            {vis('gt') && <td className="border-b border-slate-100" />}
           </tr>
         ))}
     </React.Fragment>

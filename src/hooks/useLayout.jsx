@@ -305,19 +305,26 @@ export function useStickyRows(boxRef) {
       el.style.zIndex = '';
     };
 
+    // Chế độ trình chiếu đặt CSS zoom lên <table> (box KHÔNG zoom) và ghi hệ số vào
+    // box.dataset.zoom. Đo được trên Chromium: getBoundingClientRect trả số ĐÃ nhân
+    // zoom, offsetHeight trả số CHƯA nhân, còn `top` của phần tử sticky trong bảng bị
+    // nhân zoom. Nên khi zoom ≠ 1: đo cao bằng rect, ghi top thì chia lại cho zoom.
+    const zoomOf = () => parseFloat(box.dataset.zoom) || 1;
+    const hOf = (el, z) => (z === 1 ? el.offsetHeight : el.getBoundingClientRect().height);
     const remeasure = () => {
       pinned.forEach(clear);
       pinned = [];
       const els = Array.from(box.querySelectorAll('tr[data-lv]'));
       els.forEach(clear);
       if (thead) thead.style.top = '';
-      baseH = thead ? thead.offsetHeight : 0;
+      const z = zoomOf();
+      baseH = thead ? hOf(thead, z) : 0;
       const origin = box.getBoundingClientRect().top - box.scrollTop;
       rows = els.map((el) => ({
         el,
         lv: Number(el.dataset.lv) || 0,
         top: el.getBoundingClientRect().top - origin,
-        h: el.offsetHeight,
+        h: hOf(el, z),
       }));
       const st = [];
       for (let i = rows.length - 1; i >= 0; i--) {
@@ -330,10 +337,13 @@ export function useStickyRows(boxRef) {
     };
 
     const apply = () => {
+      const z = zoomOf();
       const hdr = document.querySelector('header.sticky');
       const headerH = hdr ? Math.ceil(hdr.getBoundingClientRect().height) : 0;
       const boxTop = box.getBoundingClientRect().top;
-      const pageOff = Math.max(0, Math.ceil(headerH - boxTop));
+      // Trình chiếu: bảng phủ toàn màn hình, header app nằm dưới → không bù.
+      const pageOff =
+        box.dataset.present === '1' ? 0 : Math.max(0, Math.ceil(headerH - boxTop));
       const sb = box.querySelector('.summary-sb');
       const sbH =
         sb && sb.style.display !== 'none'
@@ -341,11 +351,11 @@ export function useStickyRows(boxRef) {
           : 0;
       if (sb) sb.style.top = pageOff + 'px';
       if (thead) {
-        thead.style.top = pageOff + sbH + 'px';
+        thead.style.top = (pageOff + sbH) / z + 'px';
         thead.style.boxShadow = pageOff > 0 ? '0 2px 4px rgba(0,0,0,0.08)' : '';
       }
 
-      const curBaseH = thead ? thead.offsetHeight : baseH;
+      const curBaseH = thead ? hOf(thead, z) : baseH;
       const base = curBaseH + pageOff + sbH;
       const s = box.scrollTop;
       const chain = [];
@@ -365,7 +375,7 @@ export function useStickyRows(boxRef) {
       keep.forEach((r) => {
         const t = Math.min(top, r.end - s - r.h);
         r.el.style.position = 'sticky';
-        r.el.style.top = t + 'px';
+        r.el.style.top = t / z + 'px';
         r.el.style.zIndex = String(15 - r.lv);
         top = t + r.h;
       });
