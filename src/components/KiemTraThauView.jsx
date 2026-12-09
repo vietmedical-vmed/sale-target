@@ -11,7 +11,7 @@ import {
   BUOC, TRANG_THAI, LOAI_DOT, NHOM_THEO, khoaDot, tenDot, khoaXuLy, trangThaiCua,
   nhomLyDoAm, viecHopDong, tyLeKhopHopDong, gomNhom, banTruoc,
 } from '../lib/kiemTraThau.js';
-import { XuLyPill, XuLyModal, BangNhom, ChiTietKhoaModal, KqPill } from './KiemTraThauParts.jsx';
+import { XuLyPill, XuLyModal, BangNhom, ChiTietKhoaModal, KqPill, CanhBoSungModal } from './KiemTraThauParts.jsx';
 
 // Tab "Kiểm tra thông tin thầu" (admin + manager). 3 bước theo thứ tự phụ thuộc:
 //  1. Đợt chính / bổ sung thiếu tháng thầu hoặc hiệu lực (quota không nhập thêm được), và
@@ -86,6 +86,7 @@ export function KiemTraThauView({
 
   // ----- đối chiếu quota ↔ HĐ (≈3 giây) -----
   const [hd, setHd] = useState({ rows: null, loading: false, loi: '', lanGan: null });
+  const [moCanh, setMoCanh] = useState(false);
   const taiHd = useCallback(() => {
     setHd((p) => ({ ...p, loading: true, loi: '' }));
     return api('ktDoiChieuHopDong')
@@ -736,6 +737,13 @@ export function KiemTraThauView({
               Xuất quota thầu
             </button>
           )}
+          <button
+            onClick={() => setMoCanh(true)}
+            title="Cặp nối mã SP / mã bộ ↔ mã chung HĐ giữ ngoài danh mục (không mất khi nạp lại danh mục)"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[13px] text-slate-700 bg-white border border-slate-200 rounded-md hover:bg-slate-50"
+          >
+            Cặp nối mã
+          </button>
           {ganQuotaHd && (
             <button
               onClick={ganLai}
@@ -907,6 +915,7 @@ export function KiemTraThauView({
           }}
         />
       )}
+      {moCanh && <CanhBoSungModal isAdmin={isAdmin} onClose={() => setMoCanh(false)} onDaDoi={() => taiHd()} />}
       {suaQuota && (
         <QuotaThauModal
           fy={suaQuota.fy}

@@ -1598,8 +1598,53 @@ Deno.serve(async (req) => {
       return json({ ok: true, ...(data || {}) });
     }
 
-    if (action === "ktGanTay" || action === "ktBoGanTay" || action === "ktThemAlias") {
+    if (
+      action === "ktGanTay" || action === "ktBoGanTay" || action === "ktThemAlias" ||
+      action === "ktThemCanh" || action === "ktXoaCanh"
+    ) {
       if (sess.r !== "admin") return json({ ok: false, error: "forbidden" }, 403);
+    }
+
+    // Cặp nối mã SP / mã bộ ↔ mã chung HĐ giữ ngoài danh mục dùng chung (danh mục nạp lại không
+    // xoá), kèm trạng thái so với danh mục hiện tại: hieu_luc / thua / xung_dot / mo_coi.
+    if (action === "ktCanhBoSung") {
+      const { data, error } = await db.schema("app_sale").from("v_canh_sp_bo_sung_kiem_tra")
+        .select("id,nut_sp,nut_hd,ma_sp,ma_chung,ghi_chu,nguon,tao_luc,tao_boi,danh_muc_sp,sp_trong_danh_muc,sp_trong_quota,ma_chung_trong_hd,trang_thai")
+        .order("nut_sp", { ascending: true });
+      if (error) throw new Error(error.message);
+      return json({ ok: true, rows: data || [] });
+    }
+
+    if (action === "ktThemCanh" || action === "ktXoaCanh") {
+      let soDong = 0;
+      let chiTiet: Record<string, unknown> = {};
+      if (action === "ktThemCanh") {
+        const loai = payload.loai === "B" ? "B" : "S";
+        const maSp = String(payload.maSp || "").trim();
+        const maChung = String(payload.maChung || "").trim();
+        if (!maSp || !maChung || maSp === "Chưa có" || maChung === "Chưa có") {
+          return json({ ok: false, error: "thieu_tham_so" }, 400);
+        }
+        const { error } = await db.schema("app_sale").from("canh_sp_bo_sung").insert({
+          nut_sp: `${loai}:${maSp}`, nut_hd: `C:${maChung}`,
+          ghi_chu: String(payload.ghiChu || "").slice(0, 500) || null,
+          nguon: "tay", tao_boi: sess.n || sess.u,
+        });
+        if (error) return json({ ok: false, error: error.code === "23505" ? "da_co" : error.message }, 409);
+        soDong = 1;
+        chiTiet = { loai, maSp, maChung };
+      } else {
+        const id = Number(payload.id);
+        if (!Number.isFinite(id)) return json({ ok: false, error: "thieu_tham_so" }, 400);
+        const { data, error } = await db.schema("app_sale").from("canh_sp_bo_sung")
+          .delete().eq("id", id).select("nut_sp,nut_hd");
+        if (error) throw new Error(error.message);
+        soDong = (data || []).length;
+        chiTiet = { id, canh: data?.[0] ?? null };
+      }
+      const gan = await db.schema("app_sale").rpc("chay_gan_quota_hop_dong", { p_actor: sess.u || null });
+      await writeAuditLog(db, sess, action, soDong, chiTiet);
+      return json({ ok: true, soDong, gan: gan.data ?? null });
     }
 
     if (action === "ktGanTay") {
