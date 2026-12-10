@@ -5,7 +5,7 @@ import { fmtInt, fmtTy3, moneyTy3 } from '../lib/format.js';
 import { EditableCell, PriceCell } from './EditableCell.jsx';
 import { QuotaThauCtx, DotThauPanel, QuotaThauModal, QuotaCell, prodKey, grpKey } from './QuotaThau.jsx';
 import { GiaiTrinhModal, _openGiaiTrinh, setOpenGiaiTrinh } from './GiaiTrinhModal.jsx';
-import { trangThaiDot, quotaSanPham, quotaHetHanChuaBan, banTheoThang } from '../lib/quota.js';
+import { trangThaiDot, quotaSanPham, quotaHetHanChuaBan, banTheoThang, dinhMucQuota } from '../lib/quota.js';
 import { LichSuSanPhamModal } from './LichSu.jsx';
 
 // ============ PRODUCT ROW ============
@@ -62,6 +62,7 @@ function StickyEdit({ value, onSave, className = '', title }) {
 // monthly[i] = { rev, dt, revUpd, hasUpd, rows: [...] }
 const ProductRow = React.memo(function ProductRow({
   product,
+  bvTu,
   mset,
   showMset,
   monthly,
@@ -146,12 +147,15 @@ const ProductRow = React.memo(function ProductRow({
       price,
       totalQuota,
       het,
-      quotaAvailable: qInfo?.hasQuota ? onHand - ytd : null,
+      // Khả dụng FY26 = quota định mức − TH YTD (BV tư âm tính 0), như màn tổng hợp.
+      quotaAvailable: qInfo?.hasQuota
+        ? bvTu && qInfo.dinhMuc - ytd < 0 ? 0 : qInfo.dinhMuc - ytd
+        : null,
       dtBase,
       dtUpd,
       chenh: dtUpd - dtBase,
     };
-  }, [allRows, monthly, qInfo]);
+  }, [allRows, monthly, qInfo, bvTu]);
   // edit SL update cell → write revUpd to first row, zero others
   const commitRevUpd = (monthIdx, newVal) => {
     const cell = monthly[monthIdx];
@@ -452,6 +456,7 @@ export const ProductGroupSection = React.memo(function ProductGroupSection({
   groupName,
   ps,
   custId,
+  loaiBv,
   aprRow,
   products,
   pendingKeys,
@@ -602,8 +607,10 @@ export const ProductGroupSection = React.memo(function ProductGroupSection({
       qMainM = 0,
       qAddM = 0,
       onHandM = 0,
-      ytdM = 0,
-      qYtdM = 0;
+      ytdM = 0;
+    // Khả dụng theo bộ × SP (gộp các mức giá), giống buKhaDungBvTu của màn tổng hợp:
+    // BV tư khả dụng âm tính 0.
+    const kdTheoSp = new Map();
     const mDtBase = Array(12).fill(0);
     const mDtUpd = Array(12).fill(0);
     // Quota cấp nhóm đọc cùng nguồn với từng dòng sản phẩm: shared.quota_thau.
@@ -618,6 +625,7 @@ export const ProductGroupSection = React.memo(function ProductGroupSection({
         pQMain = 0,
         pQAdd = 0,
         pOnHand = 0,
+        pDinhMuc = 0,
         pPrice = 0;
       allR.forEach((r) => {
         if (!pPrice && r.price) pPrice = Number(r.price) || 0;
@@ -636,6 +644,7 @@ export const ProductGroupSection = React.memo(function ProductGroupSection({
       {
         for (const q of quotaSp) {
           const m = matSp.get(q)?.onHand || 0;
+          pDinhMuc += dinhMucQuota(q, dotCuaNhom.get(`${q.loai}|${q.dot}`)) - (matSp.get(q)?.dinhMuc || 0);
           if (HIEN_HET_HIEU_LUC) hetM += m * pPrice;
           const n = (Number(q.qty) || 0) - (HIEN_HET_HIEU_LUC ? 0 : m);
           const nOn = (Number(q.qty) || 0) - m;
@@ -659,24 +668,18 @@ export const ProductGroupSection = React.memo(function ProductGroupSection({
       qMainM += pQMain * pPrice;
       qAddM += pQAdd * pPrice;
       onHandM += pOnHand * pPrice;
-      const allQuotaSp = quotaCtx
-        ? (quotaCtx.quotasByProduct.get(
-            prodKey(grpFy, ps, custId || '', groupName, p.mset, p.product),
-          ) || [])
-        : [];
-      const quotaPrices = new Set(allQuotaSp.map((q) => Number(q.price) || 0));
+      let pYtdDt = 0;
       p.monthly.forEach((c, i) => {
         plan += c.rev;
         c.rows.forEach((r) => {
           const pr = Number(r.price) || 0;
-          const act = Number(r.act) || 0;
           const dtActR = Number(r.dtAct) || 0;
           const rb = (Number(r.rev) || 0) * pr;
           dt += rb;
           mDtBase[i] += rb;
           if (isYtdMonth(MONTHS[i])) {
             ytdM += dtActR;
-            if (quotaPrices.has(pr)) qYtdM += act * pr;
+            pYtdDt += dtActR;
           }
           const rawUpd = r.revUpd !== undefined && r.revUpd !== '' && r.revUpd !== null
             ? Number(r.revUpd) || 0
@@ -686,7 +689,13 @@ export const ProductGroupSection = React.memo(function ProductGroupSection({
           mDtUpd[i] += ru;
         });
       });
+      const kdKey = `${p.mset || ''}||${p.product || ''}`;
+      kdTheoSp.set(kdKey, (kdTheoSp.get(kdKey) || 0) + pDinhMuc * pPrice - pYtdDt);
     });
+    // Khả dụng FY26 = quota định mức − toàn bộ TH YTD, cùng công thức với màn tổng hợp.
+    const bvTu = loaiBv === 'Tư';
+    let quotaAvailM = 0;
+    kdTheoSp.forEach((v) => (quotaAvailM += bvTu && v < 0 ? 0 : v));
     const totalQuotaM = q14M + qMainM + qAddM - hetM; // bỏ quota hết hiệu lực
     return {
       plan,
@@ -699,11 +708,11 @@ export const ProductGroupSection = React.memo(function ProductGroupSection({
       onHandM,
       totalQuotaM,
       ytdM,
-      quotaAvailM: onHandM - qYtdM,
+      quotaAvailM,
       mDtBase,
       mDtUpd,
     };
-  }, [products, quotaCtx, grpFy, ps, custId, groupName]);
+  }, [products, quotaCtx, grpFy, ps, custId, groupName, loaiBv]);
   // products: [{ mset, product, monthly }]; bảng hiển thị theo sortedProducts (mã SP A→Z)
   return (
     <div className="border-t border-slate-200">
@@ -1111,6 +1120,7 @@ export const ProductGroupSection = React.memo(function ProductGroupSection({
                     <ProductRow
                       key={p.mset + '||' + p.product + '||' + (p.pPrice || 0)}
                       product={p.product}
+                      bvTu={loaiBv === 'Tư'}
                       mset={p.mset}
                       showMset={showMset}
                       monthly={p.monthly}

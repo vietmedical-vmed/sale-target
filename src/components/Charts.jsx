@@ -1,6 +1,6 @@
 import { useRef, useEffect } from 'react';
 
-export function WaterfallChart({ dt, dtUpd, dtYtd, q14Dt, kdBuDt }) {
+export function WaterfallChart({ dt, dtUpd, dtYtd, qDinhMucDt, kdDmBuDt }) {
   const canvasRef = useRef(null);
   const chartRef = useRef(null);
   const chenh = dtUpd - dt;
@@ -9,8 +9,9 @@ export function WaterfallChart({ dt, dtUpd, dtYtd, q14Dt, kdBuDt }) {
   const updTy = dtUpd / 1e9;
   const chenhTy = chenh / 1e9;
   const conLaiTy = (dtUpd - (dtYtd || 0)) / 1e9;
-  // Cùng công thức Khả dụng FY26 của TỔNG CỘNG màn tổng hợp (SummaryView.khaDungDt).
-  const quotaAvailTy = ((q14Dt || 0) - (dtYtd || 0) + (kdBuDt || 0)) / 1e9;
+  // Cột "Khả dụng FY26" (KD định mức) của TỔNG CỘNG màn tổng hợp:
+  // quota định mức − TH YTD + phần bù BV tư (SummaryView qDmV).
+  const quotaAvailTy = ((qDinhMucDt || 0) - (dtYtd || 0) + (kdDmBuDt || 0)) / 1e9;
   const colOrange = '#f59e0b';
   useEffect(() => {
     if (!canvasRef.current) return;

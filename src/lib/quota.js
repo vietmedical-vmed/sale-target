@@ -273,13 +273,15 @@ export function quotaSanPham(dotsByGroup, quotasByProduct, anchor, mset, product
     chinh = 0,
     bo_sung = 0,
     onHand = 0,
-    het = 0;
+    het = 0,
+    dinhMuc = 0; // quota định mức (cột "Khả dụng FY26" = định mức − TH YTD), như ganQuotaTheoDot
   const dotCo = [];
   const mat = ban ? quotaHetHanChuaBan(cungGia, dotInfo, ban, curMonth) : new Map();
   let matSl = 0; // hết hạn trong năm mà chưa bán (đã gồm trong het)
   for (const q of cungGia) {
     const m = mat.get(q)?.onHand || 0;
     matSl += m;
+    dinhMuc += dinhMucQuota(q, dotInfo.get(`${q.loai}|${q.dot}`)) - (mat.get(q)?.dinhMuc || 0);
     // Hết hạn trong năm mà chưa bán: ra khỏi on hand; cột loại chỉ giữ khi đang hiện cột hết HL.
     const n = (Number(q.qty) || 0) - (HIEN_HET_HIEU_LUC ? 0 : m);
     het += m;
@@ -302,12 +304,21 @@ export function quotaSanPham(dotsByGroup, quotasByProduct, anchor, mset, product
   }
   // Đợt thầu (chính / bổ sung) mà dòng này có quota, thầu chính trước rồi theo số đợt.
   dotCo.sort((a, b) => (a.loai === b.loai ? (a.dot || 0) - (b.dot || 0) : a.loai === 'chinh' ? -1 : 1));
-  return { cu, chinh, bo_sung, onHand, het, mat: matSl, hasQuota: cungGia.length > 0, dots: dotCo };
+  return { cu, chinh, bo_sung, onHand, het, dinhMuc, mat: matSl, hasQuota: cungGia.length > 0, dots: dotCo };
+}
+
+// Quota định mức (SL) của MỘT dòng quota_thau, chưa trừ phần hết hạn chưa bán:
+// thầu cũ đã khớp HĐ lấy theo tỷ lệ tháng hiệu lực, chưa khớp tính đủ; thầu chính / BS
+// lấy phần rơi vào năm tài chính (đợt thiếu thông tin = 0). Cùng công thức ganQuotaTheoDot.
+export function dinhMucQuota(q, d) {
+  const n = Number(q.qty) || 0;
+  if (q.loai === 'cu') return d && d.coHd ? n * tyLeDinhMucCu(d.thang, d.thoiGian) : n;
+  return d ? n * tyLeDinhMucDot(d.thang, d.thoiGian, undefined, undefined, d.coHd) : 0;
 }
 
 // Sản phẩm trên Chi tiết kế hoạch có quota khả dụng âm (on hand − SL TH YTD < 0).
 // Gom dòng y như cây của màn Chi tiết (KH × nhóm SP × PS × SP × đơn giá) và tính quota
-// bằng chính quotaSanPham của lưới, để số ở đây trùng với cột "Khả dụng FY26".
+// bằng chính quotaSanPham của lưới, để on hand ở đây trùng với on hand của lưới.
 // Sản phẩm chưa có quota ở đúng mức giá thì on hand = 0: đã bán là âm.
 export function sanPhamAmQuota(rows, dotsByGroup, quotasByProduct, curMonth) {
   const groups = new Map();
