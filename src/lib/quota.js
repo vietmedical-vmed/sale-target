@@ -307,7 +307,7 @@ export function quotaSanPham(dotsByGroup, quotasByProduct, anchor, mset, product
 
 // Sản phẩm trên Chi tiết kế hoạch có quota khả dụng âm (on hand − SL TH YTD < 0).
 // Gom dòng y như cây của màn Chi tiết (KH × nhóm SP × PS × SP × đơn giá) và tính quota
-// bằng chính quotaSanPham của lưới, để số ở đây trùng với cột "Quota khả dụng".
+// bằng chính quotaSanPham của lưới, để số ở đây trùng với cột "Khả dụng FY26".
 // Sản phẩm chưa có quota ở đúng mức giá thì on hand = 0: đã bán là âm.
 export function sanPhamAmQuota(rows, dotsByGroup, quotasByProduct, curMonth) {
   const groups = new Map();

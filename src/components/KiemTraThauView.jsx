@@ -524,7 +524,7 @@ export function KiemTraThauView({
       { label: 'Đơn giá', cls: 'text-right' },
       { label: 'Quota on hand', cls: 'text-right' },
       { label: 'SL TH YTD', cls: 'text-right' },
-      { label: 'Quota khả dụng', cls: 'text-right' },
+      { label: 'Khả dụng FY26', cls: 'text-right' },
       { label: 'Giá trị QKD', cls: 'text-right' },
       { label: 'SL theo HĐ', cls: 'text-right' },
       { label: 'Gợi ý' },

@@ -484,7 +484,7 @@ export async function exportChiTietKeHoach(tree, quota) {
     : ['Quota 1/4', 'Quota thầu chính', 'Quota thầu bổ sung', 'Tổng quota'];
   const H = [
     'BU', 'Miền', 'PS', 'Mã KH', 'Khách hàng', 'Nhóm SP', 'Mã SP', 'Sản phẩm', 'Đơn giá',
-    ...qCols, 'Tháng mở thầu', 'Hiệu lực thầu (tháng)', 'Quota on hand', 'SL TH YTD', 'Quota khả dụng',
+    ...qCols, 'Tháng mở thầu', 'Hiệu lực thầu (tháng)', 'Quota on hand', 'SL TH YTD', 'Khả dụng FY26',
     ...MONTH_LABELS.map((m) => `SL đầu năm ${m}`), 'Tổng SL đầu năm', 'DThu KH đầu năm',
     ...MONTH_LABELS.map((m) => `SL update ${m}`), 'Tổng SL update', 'DThu KH update', 'Chênh lệch DThu',
     'DThu TH YTD',

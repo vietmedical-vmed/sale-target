@@ -33,7 +33,7 @@ export function WaterfallChart({ dt, dtUpd, dtYtd, q14Dt, qDtYtd }) {
       chartRef.current = new ChartJS(canvasRef.current, {
         type: 'bar',
         data: {
-          labels: ['Target đầu năm', 'Dthu dự kiến', 'Chênh lệch', 'KH còn lại', 'Quota khả dụng'],
+          labels: ['Target đầu năm', 'Dthu dự kiến', 'Chênh lệch', 'KH còn lại', 'Khả dụng FY26'],
           datasets: [
             {
               label: 'base',
