@@ -859,13 +859,13 @@ export function SummaryView({
                   </button>
                   <button
                     onClick={() => setFit(true)}
-                    title="Vừa khít bề ngang màn hình (phím 0)"
+                    title="Fit: vừa khít bề ngang màn hình (phím 0)"
                     className={
                       'px-2.5 py-1.5 border-l border-slate-200 ' +
                       (fit ? 'bg-emerald-600 text-white' : 'text-slate-600 hover:bg-slate-50')
                     }
                   >
-                    ↔ Vừa khít
+                    ↔ Fit
                   </button>
                 </div>
                 <button

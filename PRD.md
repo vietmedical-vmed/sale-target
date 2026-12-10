@@ -178,7 +178,7 @@ app_sale.hoa_don_bovattu                (hoá đơn thô, script ngoài repo n�
 - **Xuất giải trình:** chọn tháng; theo PS × KH × nhóm SP, kèm DThu KH và TH YTD.
 - Xuất Excel giữ phân cấp; sheet SL có cột Đơn giá.
 - **Ẩn / hiện cột:** menu "Cột" (bộ dựng sẵn *Báo cáo sếp* / *Quota* / *Đầy đủ* + checkbox từng cột). Màn thường và chế độ trình chiếu lưu riêng trong localStorage; xuất Excel vẫn đủ cột.
-- **Chế độ trình chiếu** (nút 🖥 hoặc phím F): bảng phủ toàn màn hình (Fullscreen API nếu được), CSS zoom lên bảng với nút −/+, Ctrl + lăn chuột, *Vừa khít* bề ngang (phím 0, tự khít lại khi mở / gập dòng); hover tô cả dòng lẫn cột; click ô số để ghim dòng (tô vàng, click tên vẫn mở / gập); Spotlight (S) làm mờ dòng chưa ghim; C bỏ ghim; Esc thoát.
+- **Chế độ trình chiếu** (nút 🖥 hoặc phím F): bảng phủ toàn màn hình (Fullscreen API nếu được), CSS zoom lên bảng với nút −/+, Ctrl + lăn chuột, *Fit* = vừa khít bề ngang (phím 0, tự khít lại khi mở / gập dòng); hover tô cả dòng lẫn cột; click ô số để ghim dòng (tô vàng, click tên vẫn mở / gập); Spotlight (S) làm mờ dòng chưa ghim; C bỏ ghim; Esc thoát.
 
 ### 6.3 Tổng hợp theo Sản phẩm
 - Phân cấp **Miền → Nhóm SP → SP → KH**; 2 chế độ Doanh thu / Số lượng; Miền mở sẵn; nhóm SP sắp theo DThu update; bộ vật tư đứng trước vật tư lẻ.
