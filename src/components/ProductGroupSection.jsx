@@ -919,7 +919,7 @@ export const ProductGroupSection = React.memo(function ProductGroupSection({
                       width: 110,
                     }}
                   >
-                    Quota khả dụng
+                    Khả dụng FY26
                   </th>
                   <th
                     colSpan={showBasePlan ? 12 : 1}

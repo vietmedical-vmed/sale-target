@@ -208,7 +208,7 @@ export const CustomerCard = React.memo(function CustomerCard({
               </div>
               <div className="text-right min-w-[60px]">
                 <div className="text-[10px] uppercase tracking-wide text-slate-400">
-                  Quota khả dụng
+                  Khả dụng FY26
                 </div>
                 <div
                   className={`text-[13px] font-semibold tabular-nums ${stats.quotaAvailDt > 0 ? 'text-orange-600' : stats.quotaAvailDt < 0 ? 'text-red-600' : 'text-slate-400'}`}
