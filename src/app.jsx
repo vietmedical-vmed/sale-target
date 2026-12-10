@@ -2225,8 +2225,10 @@ function AppInner({ initialAuth, onLogin }) {
     );
     // Quota on-hand theo tháng của đợt thầu, cùng nguồn với 2 màn tổng hợp.
     const quotaRows = ganQuotaTheoDot(treeRows, dots, quotas, CURRENT_MONTH);
+    let qDinhMucDt = 0;
     for (const r of quotaRows) {
       q14Dt += r._qOnHand * (Number(r.price) || 0);
+      qDinhMucDt += (Number(r._qDinhMuc) || 0) * (Number(r.price) || 0);
     }
     // Cộng thêm phần THỰC HIỆN NGOÀI KẾ HOẠCH (oopRows) để thẻ tiền khớp với TỔNG CỘNG
     // ở 2 màn tổng hợp — dùng ĐÚNG bộ lọc & công thức như SummaryView.
@@ -2257,11 +2259,16 @@ function AppInner({ initialAuth, onLogin }) {
         grpAcc(r.grp || '').th += dtActR;
       }
     }
-    // Khả dụng FY26 của waterfall phải khớp TỔNG CỘNG ở màn tổng hợp: on hand − toàn bộ
-    // TH YTD (kể cả ngoài KH), cộng phần bù để khả dụng âm của BV tư thành 0.
-    let kdBuDt = 0;
-    for (const b of buKhaDungBvTu(quotaRows.concat(oopFiltered.filter((r) => MONTHS.includes(r.mo))), bvTu).values())
-      kdBuDt += b.dt;
+    // Cột "Khả dụng FY26" (KD định mức) của waterfall phải khớp TỔNG CỘNG ở màn tổng
+    // hợp: quota định mức − toàn bộ TH YTD (kể cả ngoài KH), cộng phần bù để KD định
+    // mức âm của BV tư thành 0.
+    let kdDmBuDt = 0;
+    const buDm = buKhaDungBvTu(
+      quotaRows.concat(oopFiltered.filter((r) => MONTHS.includes(r.mo))),
+      bvTu,
+      '_qDinhMuc',
+    );
+    for (const b of buDm.values()) kdDmBuDt += b.dt;
     const grpRank = Array.from(grpYtd.values())
       .filter((e) => e.name && e.kh > 0)
       .map((e) => ({ ...e, pct: Math.round((e.th / e.kh) * 100) }))
@@ -2273,7 +2280,8 @@ function AppInner({ initialAuth, onLogin }) {
       dtYtd,
       khYtdDt,
       q14Dt,
-      kdBuDt,
+      qDinhMucDt,
+      kdDmBuDt,
       grpRank,
       chenh: dtUpd - dt,
       customers: tree.length,
@@ -2961,7 +2969,7 @@ function AppInner({ initialAuth, onLogin }) {
                 </div>
                 <GroupRankCard rank={stats.grpRank} />
                 <div className="md:col-span-2 grid">
-                  <WaterfallChart dt={stats.dt} dtUpd={stats.dtUpd} dtYtd={stats.dtYtd} q14Dt={stats.q14Dt} kdBuDt={stats.kdBuDt} />
+                  <WaterfallChart dt={stats.dt} dtUpd={stats.dtUpd} dtYtd={stats.dtYtd} qDinhMucDt={stats.qDinhMucDt} kdDmBuDt={stats.kdDmBuDt} />
                 </div>
               </div>
             )}

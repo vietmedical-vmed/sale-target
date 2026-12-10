@@ -266,4 +266,19 @@ describe("expired unsold quota in screens", () => {
     expect(q.cu).toBe(7);
     expect(quotaSanPham(dotsByGroup, quotasByProduct, rows[0], "M", "SP1", "2026-11").onHand).toBe(10);
   });
+  it("quotaSanPham.dinhMuc matches ganQuotaTheoDot._qDinhMuc", () => {
+    const dots2 = [
+      ...dots,
+      { ...k, loai: "chinh", dot: 1, thang: "2026-09", thoiGian: 12, coHd: false },
+    ];
+    const quotas2 = [...quotas, { ...k, loai: "chinh", dot: 1, qty: 120 }];
+    const dotsByGroup = new Map([["FY26||PS A||KH1||G", dots2]]);
+    const quotasByProduct = new Map([["FY26||PS A||KH1||G||M||SP1", quotas2]]);
+    const ban = new Map([["2026-04", 3], ["2026-06", 4]]);
+    const q = quotaSanPham(dotsByGroup, quotasByProduct, rows[0], "M", "SP1", "2026-11", ban);
+    const g = ganQuotaTheoDot(rows, dots2, quotas2, "2026-11");
+    // cũ: 7 còn trong hạn; chính 2026-09 chưa khớp HĐ: 2026-12..2027-11 → 4/12 của 120 = 40
+    expect(q.dinhMuc).toBeCloseTo(47);
+    expect(q.dinhMuc).toBeCloseTo(g[0]._qDinhMuc);
+  });
 });

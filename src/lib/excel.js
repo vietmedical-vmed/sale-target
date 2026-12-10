@@ -535,7 +535,7 @@ export async function exportChiTietKeHoach(tree, quota) {
           p.mset === NO_MSET ? '' : p.mset || '', p.product || '', p.pPrice || 0,
           cu, chinh, bs, ...(HIEN_HET_HIEU_LUC ? [het] : []), cu + chinh + bs - het,
           thangThau, hieuLuc,
-          q?.onHand || 0, ytd, q?.hasQuota ? (q.onHand || 0) - ytd : '',
+          q?.onHand || 0, ytd, q?.hasQuota ? (q.dinhMuc || 0) - ytd : '',
           ...dn, slDn, dtBase,
           ...upd, slUpd, dtUpd, dtUpd - dtBase,
           dtThYtd,

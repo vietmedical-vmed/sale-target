@@ -6,7 +6,7 @@ import { Modal } from './Modal.jsx';
 import { ProductGroupSection } from './ProductGroupSection.jsx';
 import { ProductPickerForm } from './AddProduct.jsx';
 import { QuotaThauCtx, grpKey, prodKey } from './QuotaThau.jsx';
-import { trangThaiDot, quotaHetHanChuaBan, banTheoThang } from '../lib/quota.js';
+import { trangThaiDot, quotaHetHanChuaBan, banTheoThang, dinhMucQuota } from '../lib/quota.js';
 import { OopBlock, OopChip } from './OopBlock.jsx';
 import { LoaiBvTag } from './LoaiBvTag.jsx';
 
@@ -62,8 +62,10 @@ export const CustomerCard = React.memo(function CustomerCard({
       dtUpd = 0,
       dtYtd = 0,
       onHandM = 0,
-      ytdM = 0,
-      qYtdM = 0;
+      ytdM = 0;
+    // Khả dụng theo PS × nhóm × bộ × SP (gộp các mức giá), giống buKhaDungBvTu của
+    // màn tổng hợp: BV tư khả dụng âm tính 0.
+    const kdTheoSp = new Map();
     const monthlyDt = Array(12).fill(0);
     let productCount = 0;
     groups.forEach((g) => {
@@ -75,7 +77,7 @@ export const CustomerCard = React.memo(function CustomerCard({
       const dotCuaNhom = new Map();
       for (const d of dotsNhom) dotCuaNhom.set(`${d.loai}|${d.dot}`, d);
       g.products.forEach((p) => {
-        let pOnHand = 0, pPrice = 0;
+        let pOnHand = 0, pDinhMuc = 0, pPrice = 0;
         const allR = p.monthly.flatMap((c) => c.rows);
         allR.forEach((r) => {
           if (!pPrice && r.price) pPrice = Number(r.price) || 0;
@@ -89,6 +91,7 @@ export const CustomerCard = React.memo(function CustomerCard({
         const matSp = quotaHetHanChuaBan(quotaSp, dotCuaNhom, banTheoThang(allR, p.pPrice), CURRENT_MONTH);
         {
           for (const q of quotaSp) {
+            pDinhMuc += dinhMucQuota(q, dotCuaNhom.get(`${q.loai}|${q.dot}`)) - (matSp.get(q)?.dinhMuc || 0);
             const n = (Number(q.qty) || 0) - (matSp.get(q)?.onHand || 0);
             if (q.loai === 'cu') { pOnHand += n; }
             else {
@@ -97,18 +100,12 @@ export const CustomerCard = React.memo(function CustomerCard({
             }
           }
         }
-        const allQuotaSp = quotaCtx
-          ? (quotaCtx.quotasByProduct.get(
-              prodKey(grpFy, g.ps, custId || '', g.name, p.mset, p.product),
-            ) || [])
-          : [];
-        const quotaPrices = new Set(allQuotaSp.map((q) => Number(q.price) || 0));
         onHandM += pOnHand * pPrice;
+        let pYtdDt = 0;
         p.monthly.forEach((c, i) => {
           plan += c.rev;
           c.rows.forEach((r) => {
             const pr = Number(r.price) || 0;
-            const act = Number(r.act) || 0;
             const dtActR = Number(r.dtAct) || 0;
             const d = (Number(r.rev) || 0) * pr;
             dt += d;
@@ -116,7 +113,7 @@ export const CustomerCard = React.memo(function CustomerCard({
             if (isYtdMonth(MONTHS[i])) {
               dtYtd += dtActR;
               ytdM += dtActR;
-              if (quotaPrices.has(pr)) qYtdM += act * pr;
+              pYtdDt += dtActR;
             }
             const rawUpd = r.revUpd !== undefined && r.revUpd !== '' && r.revUpd !== null
               ? Number(r.revUpd) || 0
@@ -124,10 +121,15 @@ export const CustomerCard = React.memo(function CustomerCard({
             dtUpd += duKienThang(MONTHS[i], dtActR, rawUpd * pr);
           });
         });
+        const kdKey = [g.ps || '', g.name || '', p.mset || '', p.product || ''].join('||');
+        kdTheoSp.set(kdKey, (kdTheoSp.get(kdKey) || 0) + pDinhMuc * pPrice - pYtdDt);
       });
     });
     const khLeftDt = dtUpd - dtYtd;
-    const quotaAvailDt = onHandM - qYtdM;
+    // Khả dụng FY26 = quota định mức − toàn bộ TH YTD, cùng công thức với màn tổng hợp.
+    const bvTu = loaiBv === 'Tư';
+    let quotaAvailDt = 0;
+    kdTheoSp.forEach((v) => (quotaAvailDt += bvTu && v < 0 ? 0 : v));
     return {
       plan,
       dt,
@@ -140,7 +142,7 @@ export const CustomerCard = React.memo(function CustomerCard({
       productCount,
       monthlyDt,
     };
-  }, [groups, quotaCtx, custId]);
+  }, [groups, quotaCtx, custId, loaiBv]);
   return (
     <div className="bg-white rounded-lg border border-slate-200 mb-3 shadow-sm cust-wrap">
       <div className="flex items-stretch sticky-cust">
@@ -282,6 +284,7 @@ export const CustomerCard = React.memo(function CustomerCard({
               groupName={g.name}
               ps={g.ps}
               custId={custId}
+              loaiBv={loaiBv}
               aprRow={g.aprRow}
               products={g.products}
               pendingKeys={pendingKeys}
