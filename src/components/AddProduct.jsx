@@ -121,12 +121,20 @@ export function ProductPickerForm({
   catIdx,
   groupsByPs,
   psOptions,
+  psKhac,
   existing,
   priceOf,
   onSubmit,
   prefill,
 }) {
   const opts = psOptions && psOptions.length ? psOptions : [];
+  // PS chưa có dòng nào ở KH này (vd PS mới nhận địa bàn) — vẫn cho chọn, xếp sau.
+  // Server vẫn kiểm BU / phạm vi của PS khi ghi.
+  const khac = useMemo(
+    () => (psKhac || []).filter((p) => !opts.includes(p)),
+    [psKhac, psOptions],
+  );
+  const coChonPs = opts.length + khac.length > 1;
   const [ps, setPs] = useState(
     opts.length === 1 ? opts[0] : (prefill && prefill.ps) || '',
   );
@@ -322,9 +330,9 @@ export function ProductPickerForm({
   return (
     <div className="px-4 py-3 space-y-3">
       <div
-        className={`grid gap-3 ${opts.length > 1 ? 'grid-cols-3' : 'grid-cols-2'}`}
+        className={`grid gap-3 ${coChonPs ? 'grid-cols-3' : 'grid-cols-2'}`}
       >
-        {opts.length > 1 && (
+        {coChonPs && (
           <div>
             <label className={lbl}>PS phụ trách</label>
             <select
@@ -333,11 +341,32 @@ export function ProductPickerForm({
               className={sels}
             >
               <option value="">— Chọn PS —</option>
-              {opts.map((p) => (
-                <option key={p} value={p}>
-                  {p}
-                </option>
-              ))}
+              {khac.length > 0 ? (
+                <React.Fragment>
+                  {opts.length > 0 && (
+                    <optgroup label="PS đang có ở KH này">
+                      {opts.map((p) => (
+                        <option key={p} value={p}>
+                          {p}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                  <optgroup label="PS khác">
+                    {khac.map((p) => (
+                      <option key={'k:' + p} value={p}>
+                        {p}
+                      </option>
+                    ))}
+                  </optgroup>
+                </React.Fragment>
+              ) : (
+                opts.map((p) => (
+                  <option key={p} value={p}>
+                    {p}
+                  </option>
+                ))
+              )}
             </select>
           </div>
         )}

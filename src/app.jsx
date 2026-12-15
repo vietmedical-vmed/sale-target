@@ -1833,6 +1833,21 @@ function AppInner({ initialAuth, onLogin }) {
     });
     return Array.from(s).sort();
   }, [rows, psDir]);
+  // PS chọn thêm ở form "Thêm SP" của thẻ KH, ngoài các PS đã có dòng ở KH đó:
+  // PS active trong dm_ps (đã lọc theo quyền ở getPs), theo team đang xem nếu có.
+  const psKhacTheoTeam = useMemo(
+    () =>
+      psDir
+        .filter(
+          (p) =>
+            p.ps &&
+            p.active &&
+            (!viewBu || viewBu === 'test' || !p.bu || p.bu === viewBu),
+        )
+        .map((p) => p.ps)
+        .sort(),
+    [psDir, viewBu],
+  );
   // Đơn giá gợi ý khi thêm sản phẩm. SP CTTM & CTUT có giá danh mục (giaDm =
   // dm_vat_tu.don_gia_thau_moi, giữ VAT) — backend luôn ghi giá này nên gợi ý luôn nó.
   // BU khác: vật tư riêng lẻ có giá gợi ý từ dm_vat_tu (giaGoiY, vẫn sửa được); còn lại
@@ -3284,6 +3299,7 @@ function AppInner({ initialAuth, onLogin }) {
                         onToggleBasePlan={() => setShowBasePlan((v) => !v)}
                         catIdx={catalog.length > 0 ? catIdx : null}
                         groupsByPs={groupsByPs}
+                        psKhac={psKhacTheoTeam}
                         priceOf={priceOf}
                         onAddProduct={addProduct}
                         onDeleteCustomer={deleteCustomer}

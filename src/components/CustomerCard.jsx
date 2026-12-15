@@ -17,6 +17,7 @@ export const CustomerCard = React.memo(function CustomerCard({
   custId,
   loaiBv,
   psList,
+  psKhac,
   region,
   groups,
   pendingKeys,
@@ -263,6 +264,7 @@ export const CustomerCard = React.memo(function CustomerCard({
             catIdx={catIdx}
             groupsByPs={groupsByPs}
             psOptions={psList}
+            psKhac={psKhac}
             existing={existingKeys}
             priceOf={priceOf}
             onSubmit={(s) =>
