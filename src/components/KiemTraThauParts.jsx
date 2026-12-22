@@ -1,9 +1,11 @@
-import { useState, useEffect, useMemo, Fragment } from 'react';
+import { useState, useEffect, useMemo, useRef, Fragment } from 'react';
 import { ChevronDown, ChevronRight, Loader2, AlertCircle, Trash2, Pencil } from './icons.jsx';
 import { Modal } from './Modal.jsx';
 import { api } from '../api/client.js';
 import { fmtInt, moneyTy3 } from '../lib/format.js';
-import { TRANG_THAI, trangThaiCua, LOAI_DOT } from '../lib/kiemTraThau.js';
+import {
+  TRANG_THAI, trangThaiCua, LOAI_DOT, slHdConThieu, chonSanChoViec, xepUngVien, loiThaoTacHd,
+} from '../lib/kiemTraThau.js';
 import { CURRENT_MONTH } from '../config/constants.js';
 
 // ---------- ô trạng thái xử lý của 1 việc ----------
@@ -301,15 +303,235 @@ function HaiMa({ maChung, maSp }) {
   );
 }
 
+const oNhap = 'px-2 py-1 border border-slate-200 rounded bg-white';
+const nutGhi =
+  'inline-flex items-center gap-1 px-2.5 py-1 text-[12px] font-semibold rounded border border-blue-300 text-blue-700 bg-white hover:bg-blue-50 disabled:opacity-50';
+const soCua = (v) => Number(String(v).replace(',', '.'));
+
+// Chọn đợt đích + tháng / hiệu lực của đợt mới. dot '' = tự chọn theo HĐ.
+function ChonDotDich({ loai, dots, v, onChange }) {
+  return (
+    <>
+      <select value={v.dot} onChange={(e) => onChange({ dot: e.target.value })} aria-label="Đợt đích" className={oNhap}>
+        <option value="">{loai === 'cu' ? 'Đợt của HĐ này (chưa có thì tạo mới)' : 'Đợt mới theo HĐ'}</option>
+        {dots.map((d) => (
+          <option key={d.dot} value={d.dot}>
+            Đợt {d.dot} · {d.thang || 'chưa có tháng'}
+            {d.thoiGian ? ` · ${d.thoiGian} th` : ''}
+          </option>
+        ))}
+      </select>
+      {v.dot === '' && (
+        <>
+          <span className="text-slate-600">tháng thầu</span>
+          <input value={v.thang} onChange={(e) => onChange({ thang: e.target.value })} placeholder="yyyy-mm" aria-label="Tháng thầu" className={`w-24 ${oNhap}`} />
+          <span className="text-slate-600">hiệu lực</span>
+          <input value={v.hl} onChange={(e) => onChange({ hl: e.target.value })} aria-label="Hiệu lực (tháng)" className={`w-14 text-right ${oNhap}`} />
+          <span className="text-slate-600">tháng</span>
+        </>
+      )}
+    </>
+  );
+}
+const dotTheoHd = (h) => {
+  const thang = (h.ngayKy || '').slice(0, 7);
+  return { dot: '', thang, hl: String(soThang(thang, (h.thoiHan || '').slice(0, 7)) || '') };
+};
+const loiDotMoi = (v) =>
+  v.dot === '' && (!/^\d{4}-(0[1-9]|1[0-2])$/.test(v.thang) || !(Number.isInteger(Number(v.hl)) && Number(v.hl) >= 1 && Number(v.hl) <= 120))
+    ? 'Đợt mới cần tháng thầu (yyyy-mm) và hiệu lực 1..120 tháng.'
+    : '';
+const guiDot = (v) => ({
+  dotDich: v.dot === '' ? null : Number(v.dot),
+  thang: v.dot === '' ? v.thang : null,
+  hieuLuc: v.dot === '' ? Number(v.hl) : null,
+});
+const dotDung = (dots, loai) =>
+  dots.filter(
+    (d) =>
+      d.loai === loai &&
+      (loai === 'cu' || (/^\d{4}-\d{2}$/.test(d.thang || '') && Number(d.thoiGian) > 0 && d.thang <= CURRENT_MONTH)),
+  );
+const ghiChuDotCu = (isAdmin) => (isAdmin ? '' : ' Nhóm đã có thầu cũ thì chỉ admin tạo thêm được đợt; chọn đợt có sẵn nếu bị từ chối.');
+
+// Nhầm loại, chiều thầu chính / bổ sung → thầu cũ: HĐ ký trước năm TC, tổng quota giữ nguyên.
+export function KhungVeThauCu({ q, h, dots, isAdmin, busy, onGhi }) {
+  const toiDa = Number(q.soLuong) || 0;
+  const [sl, setSl] = useState(String(Math.min(toiDa, Number(h.conLai) || 0) || toiDa));
+  const [v, setV] = useState(() => dotTheoHd(h));
+  const [loi, setLoi] = useState('');
+  const ghi = () => {
+    const n = soCua(sl);
+    const e = !(n > 0 && n <= toiDa) ? `SL chuyển phải từ 1 đến ${fmtInt(toiDa)}.` : loiDotMoi(v);
+    setLoi(e);
+    if (e) return;
+    if (
+      !confirm(
+        `Chuyển ${fmtInt(n)} quota "${q.sp}" (${q.ps}) từ ${LOAI_DOT[q.loai]} đợt ${q.dot} sang Thầu cũ?\n\n` +
+          `Theo HĐ ${h.soHd} ký ${h.ngayKy}. Tổng quota giữ nguyên, kế hoạch không đổi.`,
+      )
+    )
+      return;
+    onGhi({ quotaId: q.quotaId, sl: n, ...guiDot(v) });
+  };
+  return (
+    <div className="px-3 py-2.5 rounded border border-blue-200 bg-blue-50/50 space-y-2">
+      <div className="font-semibold text-slate-700">
+        Chuyển {LOAI_DOT[q.loai].toLowerCase()} → thầu cũ (quota 1.4) theo HĐ {h.soHd}
+      </div>
+      <div className="flex items-center gap-2 flex-wrap">
+        <span className="text-slate-600">Chuyển</span>
+        <input value={sl} onChange={(e) => setSl(e.target.value)} aria-label="SL chuyển" className={`w-20 text-right tabular-nums ${oNhap}`} />
+        <span className="text-slate-400">/ {fmtInt(toiDa)} sang</span>
+        <ChonDotDich loai="cu" dots={dotDung(dots, 'cu')} v={v} onChange={(p) => setV((x) => ({ ...x, ...p }))} />
+        <button onClick={ghi} disabled={busy} className={nutGhi}>
+          {busy && <Loader2 size={12} className="animate-spin" />}
+          Chuyển sang thầu cũ
+        </button>
+      </div>
+      {loi && <div className="text-red-600">{loi}</div>}
+      <div className="text-slate-500">
+        HĐ còn lại đầu năm {fmtInt(h.conLai)}. Tổng quota giữ nguyên.{ghiChuDotCu(isAdmin)}
+      </div>
+    </div>
+  );
+}
+
+// Có HĐ, thiếu quota: thêm quota cho sản phẩm ứng với dòng HĐ.
+export function KhungThemQuota({ kh, khoa, h, slThieu, dotsOf, isAdmin, busy, onGhi }) {
+  const [uv, setUv] = useState(null);
+  const [loi, setLoi] = useState('');
+  const [chon, setChon] = useState('');
+  const [gia, setGia] = useState('');
+  const toiDa = Number(h.cuaSo === 'truoc' ? h.conLai : h.soLuong) || 0;
+  const [sl, setSl] = useState(String(Math.min(toiDa, slThieu)));
+  const [loai, setLoai] = useState(h.cuaSo === 'truoc' ? 'cu' : 'chinh');
+  const [v, setV] = useState(() => dotTheoHd(h));
+  const giaHd = Math.round(Number(h.donGia) || 0);
+  useEffect(() => {
+    let huy = false;
+    api('ktUngVienQuota', { kh, khoa })
+      .then((res) => {
+        if (huy) return;
+        const ds = xepUngVien(res.rows || [], h);
+        setUv(ds);
+        if (ds.length) {
+          setChon('0');
+          setGia(String(Number(ds[0].don_gia) || giaHd || ''));
+        }
+      })
+      .catch((e) => !huy && setLoi(e.message));
+    return () => {
+      huy = true;
+    };
+  }, [kh, khoa, h, giaHd]);
+  const u = uv && chon !== '' ? uv[Number(chon)] : null;
+  const ghi = () => {
+    const n = soCua(sl);
+    const g = soCua(gia);
+    const e = !(n > 0 && n <= toiDa) ? `SL phải từ 1 đến ${fmtInt(toiDa)} (SL của dòng HĐ).` : !(g > 0) ? 'Đơn giá phải > 0.' : loiDotMoi(v);
+    setLoi(e);
+    if (e) return;
+    if (
+      !confirm(
+        `Thêm ${fmtInt(n)} quota "${u.san_pham}" giá ${fmtInt(g)} cho ${u.ps} vào ${LOAI_DOT[loai]}?\n\n` +
+          `Theo HĐ ${h.soHd} ký ${h.ngayKy}. Tổng quota tăng ${fmtInt(n)}, kế hoạch không đổi.` +
+          (n > slThieu ? `\nLớn hơn phần đang thiếu (${fmtInt(slThieu)}): quota sẽ vượt HĐ.` : ''),
+      )
+    )
+      return;
+    onGhi({ ps: u.ps, nhom: u.nhom, boVatTu: u.bo_vat_tu, sanPham: u.san_pham, donGia: g, loai, sl: n, ...guiDot(v) });
+  };
+  return (
+    <div className="px-3 py-2.5 rounded border border-blue-200 bg-blue-50/50 space-y-2">
+      <div className="font-semibold text-slate-700">Thêm quota theo HĐ {h.soHd}</div>
+      {!uv && !loi && (
+        <div className="flex items-center gap-2 text-slate-400">
+          <Loader2 size={12} className="animate-spin" /> Đang tìm sản phẩm ứng với mã HĐ…
+        </div>
+      )}
+      {uv && uv.length === 0 && (
+        <div className="text-amber-800">
+          Chưa thêm được từ đây: không có PS nào có kế hoạch nhóm SP này ở khách hàng, hoặc mã HĐ chưa nối với mã SP. Thêm sản
+          phẩm vào kế hoạch của PS trước, hoặc nối mã ở nút “Cặp nối mã”, rồi mở lại.
+        </div>
+      )}
+      {uv && uv.length > 0 && (
+        <>
+          <div className="flex items-center gap-2 flex-wrap">
+            <select
+              value={chon}
+              onChange={(e) => {
+                setChon(e.target.value);
+                setGia(String(Number(uv[Number(e.target.value)].don_gia) || giaHd || ''));
+                setV((x) => ({ ...x, dot: '' }));
+              }}
+              aria-label="PS và sản phẩm"
+              className={`max-w-full ${oNhap}`}
+            >
+              {uv.map((x, i) => (
+                <option key={i} value={i}>
+                  {x.ps} · {x.nhom} · {x.san_pham}
+                  {x.nguon === 'ke_hoach' ? ` · giá KH ${fmtInt(x.don_gia)}` : ' · chưa có trong kế hoạch'}
+                </option>
+              ))}
+            </select>
+            <span className="text-slate-600">đơn giá</span>
+            <input value={gia} onChange={(e) => setGia(e.target.value)} aria-label="Đơn giá" className={`w-28 text-right tabular-nums ${oNhap}`} />
+          </div>
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="text-slate-600">SL</span>
+            <input value={sl} onChange={(e) => setSl(e.target.value)} aria-label="SL quota" className={`w-20 text-right tabular-nums ${oNhap}`} />
+            <span className="text-slate-600">vào</span>
+            {h.cuaSo === 'truoc' ? (
+              <span className="text-slate-700">Thầu cũ</span>
+            ) : (
+              <select
+                value={loai}
+                onChange={(e) => {
+                  setLoai(e.target.value);
+                  setV((x) => ({ ...x, dot: '' }));
+                }}
+                aria-label="Loại thầu"
+                className={oNhap}
+              >
+                <option value="chinh">Thầu chính</option>
+                <option value="bo_sung">Thầu bổ sung</option>
+              </select>
+            )}
+            <ChonDotDich loai={loai} dots={dotDung(dotsOf && u ? dotsOf(u.ps, kh, u.nhom) : [], loai)} v={v} onChange={(p) => setV((x) => ({ ...x, ...p }))} />
+            <button onClick={ghi} disabled={busy || !u} className={nutGhi}>
+              {busy && <Loader2 size={12} className="animate-spin" />}
+              Thêm quota
+            </button>
+          </div>
+          <div className="text-slate-500">
+            HĐ còn thiếu quota {fmtInt(slThieu)} · giá HĐ {fmtInt(giaHd)}
+            {h.ps ? ` · PS trên HĐ: ${h.ps}` : ''}.
+            {u && u.nguon === 'ke_hoach' && soCua(gia) !== Number(u.don_gia) && (
+              <b className="text-amber-700"> Giá khác giá kế hoạch: quota sẽ nằm ở mức giá riêng, không bù cho kế hoạch.</b>
+            )}
+            {u && u.nguon !== 'ke_hoach' && ' Sản phẩm chưa có trong kế hoạch: quota chỉ hiện ở bảng nhập quota (dấu ⚠).'}
+            {loai === 'cu' && ghiChuDotCu(isAdmin)}
+          </div>
+        </>
+      )}
+      {loi && <div className="text-red-600">{loi}</div>}
+    </div>
+  );
+}
+
 export function ChiTietKhoaModal({ viec, hdRows, isAdmin, canEdit, onClose, onDaDoi, onSuaQuota, dotsOf, onQuotaDoi }) {
   const r = viec.row;
   const [data, setData] = useState(null);
   const [loi, setLoi] = useState('');
   const [busy, setBusy] = useState(false);
+  const [bao, setBao] = useState('');
   const [chonQ, setChonQ] = useState(null);
   const [chonH, setChonH] = useState(null);
   const [sl, setSl] = useState('');
   // khung chuyển quota theo HĐ ký trong năm (1.4 → chính / BS, upcoming → đợt on hand)
+  const daChonSan = useRef(false);
   const [cv, setCv] = useState({ sl: '', slDich: '', dot: '', loai: 'chinh', thang: '', hl: '' });
   const tai = () => {
     setLoi('');
@@ -363,7 +585,7 @@ export function ChiTietKhoaModal({ viec, hdRows, isAdmin, canEdit, onClose, onDa
     );
   }, [qChon, dotsOf, r.kh, cv.loai]);
   useEffect(() => {
-    if (!qChon || !hChon) return;
+    if (!qChon || !hChon || hChon.cuaSo !== 'trong') return;
     const thang = (hChon.ngayKy || '').slice(0, 7);
     const lay = Math.min(Number(qChon.soLuong) || 0, Number(hChon.soLuong) || 0) || '';
     setCv({
@@ -376,6 +598,21 @@ export function ChiTietKhoaModal({ viec, hdRows, isAdmin, canEdit, onClose, onDa
       hl: String(soThang(thang, (hChon.thoiHan || '').slice(0, 7)) || ''),
     });
   }, [qChon, hChon]);
+  // Mở từ danh sách việc: chọn sẵn dòng HĐ (và dòng quota nhầm loại) để khung thao tác hiện ngay.
+  useEffect(() => {
+    if (!data || !canEdit || daChonSan.current) return;
+    daChonSan.current = true;
+    const c = chonSanChoViec(viec, data.quota || [], data.hopDong || []);
+    if (c.quotaId) setChonQ(c.quotaId);
+    if (c.itemId) setChonH(c.itemId);
+  }, [data, viec, canEdit]);
+  // Thầu chính / bổ sung mà HĐ ký trước năm TC → thầu cũ. HĐ có mà không chọn dòng quota → thêm quota.
+  const coTheVeCu = !!(
+    canEdit && qChon && hChon && (qChon.loai === 'chinh' || qChon.loai === 'bo_sung') && hChon.cuaSo === 'truoc' && !qChon.bung
+  );
+  const coTheThem = !!(
+    canEdit && hChon && !qChon && (hChon.cuaSo === 'trong' || hChon.cuaSo === 'truoc') && slHdConThieu(hChon.cuaSo, quota, hopDong) > 0
+  );
   const run = async (fn) => {
     setBusy(true);
     setLoi('');
@@ -454,6 +691,28 @@ export function ChiTietKhoaModal({ viec, hdRows, isAdmin, canEdit, onClose, onDa
       tai();
       onDaDoi && onDaDoi(false);
     });
+  // 2 khung thao tác mới dùng chung cách kết thúc: nạp lại quota, chi tiết và bảng đối chiếu.
+  const ghiTheoHd = (action, payload) =>
+    run(async () => {
+      let res;
+      try {
+        res = await api(action, { ...payload, itemId: hChon.itemId, khoa: r.khoa });
+      } catch (e) {
+        throw new Error(loiThaoTacHd(e.message));
+      }
+      const k = res.result || {};
+      setBao(
+        `Đã ghi ${fmtInt(k.sl)} vào ${LOAI_DOT[k.loai || 'cu']} đợt ${k.dot}${k.taoDotMoi ? ' (đợt mới)' : ''}.` +
+          (k.dotNguonHetQuota
+            ? ` ${LOAI_DOT[k.loaiNguon]} đợt ${k.dotNguon} không còn quota: admin xoá đợt trong bảng nhập quota nếu không dùng.`
+            : ''),
+      );
+      setChonQ(null);
+      setChonH(null);
+      if (onQuotaDoi) await onQuotaDoi(k);
+      tai();
+      onDaDoi && onDaDoi(false);
+    });
   const boGan = (id) =>
     run(async () => {
       if (!confirm('Bỏ liên kết tay này?')) return;
@@ -511,6 +770,7 @@ export function ChiTietKhoaModal({ viec, hdRows, isAdmin, canEdit, onClose, onDa
             <AlertCircle size={13} /> {loi}
           </div>
         )}
+        {bao && <div className="text-emerald-700">{bao}</div>}
         {!data && !loi ? (
           <div className="flex items-center gap-2 text-slate-400">
             <Loader2 size={14} className="animate-spin" /> Đang tải dòng quota và hợp đồng…
@@ -521,6 +781,11 @@ export function ChiTietKhoaModal({ viec, hdRows, isAdmin, canEdit, onClose, onDa
               <section>
                 <div className="flex items-center gap-3 mb-1">
                   <h4 className="font-semibold text-slate-700">Dòng quota ({quota.length})</h4>
+                  {chonQ && (
+                    <button onClick={() => setChonQ(null)} className="text-[11px] text-slate-500 hover:text-slate-800">
+                      Bỏ chọn dòng quota
+                    </button>
+                  )}
                   {onSuaQuota && quota.length > 0 && (
                     <button
                       onClick={() => onSuaQuota(quota[0])}
@@ -746,6 +1011,30 @@ export function ChiTietKhoaModal({ viec, hdRows, isAdmin, canEdit, onClose, onDa
                     )}
                   </div>
                 </div>
+              )}
+              {coTheVeCu && (
+                <KhungVeThauCu
+                  key={`${qChon.quotaId}|${hChon.itemId}`}
+                  q={qChon}
+                  h={hChon}
+                  dots={dotsOf ? dotsOf(qChon.ps, r.kh, qChon.nhom) : []}
+                  isAdmin={isAdmin}
+                  busy={busy}
+                  onGhi={(p) => ghiTheoHd('ktChuyenVeThauCu', p)}
+                />
+              )}
+              {coTheThem && (
+                <KhungThemQuota
+                  key={hChon.itemId}
+                  kh={r.kh}
+                  khoa={r.khoa}
+                  h={hChon}
+                  slThieu={slHdConThieu(hChon.cuaSo, quota, hopDong)}
+                  dotsOf={dotsOf}
+                  isAdmin={isAdmin}
+                  busy={busy}
+                  onGhi={(p) => ghiTheoHd('ktThemQuotaTheoHd', p)}
+                />
               )}
               {isAdmin && (
                 <div className="flex items-center gap-2 flex-wrap">

@@ -1718,6 +1718,61 @@ Deno.serve(async (req) => {
       return json({ ok: true, result: data, gan: gan.data ?? null });
     }
 
+    // "Có HĐ, thiếu quota": sản phẩm ứng với khoá HĐ của 1 KH để chọn khi thêm quota.
+    if (action === "ktUngVienQuota") {
+      const kh = String(payload.kh || "").trim();
+      const khoa = String(payload.khoa || "").trim();
+      if (!kh || !khoa) return json({ ok: false, error: "thieu_tham_so" }, 400);
+      const { data, error } = await db.schema("app_sale").rpc("ung_vien_quota_theo_khoa", {
+        p_ma_kh: kh, p_khoa: khoa,
+      });
+      if (error) throw new Error(error.message);
+      const { p_groups } = scopeParams(sess);
+      const rows = ((data || []) as Record<string, unknown>[])
+        .filter((r) => !p_groups || p_groups.includes(String(r.nhom)));
+      return json({ ok: true, rows });
+    }
+
+    // Thêm quota theo dòng HĐ / chuyển thầu chính, bổ sung về thầu cũ theo HĐ ký trước năm TC, rồi
+    // chạy lại gắn liên kết. Thầu cũ đợt 2 trở đi chỉ admin được tạo (như bảng nhập quota).
+    if (action === "ktThemQuotaTheoHd" || action === "ktChuyenVeThauCu") {
+      const itemId = Number(payload.itemId);
+      const sl = Number(payload.sl);
+      const khoa = String(payload.khoa || "").trim();
+      const so = (v: unknown) => (v == null || v === "" ? null : Number(v));
+      if (!Number.isInteger(itemId) || !khoa || !(sl > 0)) {
+        return json({ ok: false, error: "thieu_tham_so" }, 400);
+      }
+      const chung = {
+        p_contract_item_id: itemId, p_khoa: khoa, p_sl: sl, p_dot: so(payload.dotDich),
+        p_thang: String(payload.thang || "").trim() || null, p_hieu_luc: so(payload.hieuLuc),
+        p_tao_dot_cu: sess.r === "admin", p_groups: scopeParams(sess).p_groups,
+        p_nguoi: sess.n || sess.u,
+      };
+      const them = action === "ktThemQuotaTheoHd";
+      const sp = {
+        ps: String(payload.ps || ""), nhom: String(payload.nhom || ""),
+        boVatTu: String(payload.boVatTu || ""), sanPham: String(payload.sanPham || ""),
+        donGia: Number(payload.donGia), loai: String(payload.loai || ""),
+      };
+      const quotaId = Number(payload.quotaId);
+      if (them ? !(sp.ps && sp.nhom && sp.sanPham && sp.donGia > 0) : !Number.isInteger(quotaId)) {
+        return json({ ok: false, error: "thieu_tham_so" }, 400);
+      }
+      const { data, error } = them
+        ? await db.schema("app_sale").rpc("them_quota_theo_hop_dong", {
+          ...chung, p_ps: sp.ps, p_nhom: sp.nhom, p_bo_vat_tu: sp.boVatTu, p_san_pham: sp.sanPham,
+          p_don_gia: sp.donGia, p_loai: sp.loai,
+        })
+        : await db.schema("app_sale").rpc("chuyen_quota_ve_thau_cu", { ...chung, p_quota_id: quotaId });
+      if (error) return json({ ok: false, error: error.message }, 409);
+      const gan = await db.schema("app_sale").rpc("chay_gan_quota_hop_dong", { p_actor: sess.u || null });
+      await writeAuditLog(db, sess, action, 1, {
+        itemId, khoa, sl, ...(them ? sp : { quotaId }), ketQua: data,
+      });
+      return json({ ok: true, result: data, gan: gan.data ?? null });
+    }
+
     // Ghép mã quota → khoá HĐ riêng 1 KH rồi chạy lại gắn liên kết tự động để thấy kết quả ngay.
     if (action === "ktThemAlias") {
       const kh = String(payload.kh || "").trim();

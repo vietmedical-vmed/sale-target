@@ -640,7 +640,7 @@ export function KiemTraThauView({
               onClick={() => setChiTiet(it)}
               className="px-2 py-1 text-[11px] font-semibold rounded border border-blue-200 text-blue-700 bg-white hover:bg-blue-50"
             >
-              Chi tiết
+              {canEdit && it.nnMa === 'hd_thieu_quota' ? 'Thêm quota' : canEdit && it.nnMa === 'nham_loai' ? 'Đổi loại' : 'Chi tiết'}
             </button>
           </td>
         </tr>

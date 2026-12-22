@@ -206,3 +206,71 @@ export function banTruoc(snapshot, bu, buoc, homNay) {
   }
   return null;
 }
+
+// ---------- thao tác trên việc quota ↔ HĐ ----------
+// SL HĐ chưa có quota của một cửa sổ ('truoc' = HĐ cũ ↔ quota 1.4, 'trong' = HĐ trong năm ↔ on hand).
+export function slHdConThieu(cuaSo, quota, hopDong) {
+  const hd = hopDong
+    .filter((h) => h.cuaSo === cuaSo)
+    .reduce((s, h) => s + n(cuaSo === 'truoc' ? h.conLai : h.soLuong), 0);
+  const q = quota
+    .filter((x) => (cuaSo === 'truoc' ? x.tt === 'cu' : x.tt === 'on'))
+    .reduce((s, x) => s + n(x.sl), 0);
+  return Math.max(0, hd - q);
+}
+
+// Dòng chọn sẵn khi mở việc: thiếu quota → dòng HĐ; nhầm loại → cặp quota + HĐ khác cửa sổ.
+export function chonSanChoViec(viec, quota, hopDong) {
+  const conSl = (h) => n(h.cuaSo === 'truoc' ? h.conLai : h.soLuong) > 0;
+  const cs = viec.cuaSo === 'fy' ? 'trong' : 'truoc';
+  if (viec.nnMa === 'hd_thieu_quota') {
+    const h = hopDong.find((x) => x.cuaSo === cs && conSl(x));
+    return { quotaId: null, itemId: h ? h.itemId : null };
+  }
+  if (viec.nnMa !== 'nham_loai') return { quotaId: null, itemId: null };
+  const veCu = () => {
+    const q = quota.find((x) => (x.loai === 'chinh' || x.loai === 'bo_sung') && !x.bung);
+    const h = hopDong.find((x) => x.cuaSo === 'truoc' && conSl(x));
+    return q && h && slHdConThieu('truoc', quota, hopDong) > 0 ? { quotaId: q.quotaId, itemId: h.itemId } : null;
+  };
+  const sangChinh = () => {
+    const q = quota.find((x) => x.tt === 'cu' && !x.bung);
+    const h = hopDong.find((x) => x.cuaSo === 'trong' && conSl(x));
+    return q && h && slHdConThieu('trong', quota, hopDong) > 0 ? { quotaId: q.quotaId, itemId: h.itemId } : null;
+  };
+  return veCu() || sangChinh() || { quotaId: null, itemId: null };
+}
+
+// Sản phẩm ứng viên: có trong kế hoạch trước, PS trùng PS trên HĐ, rồi giá kế hoạch gần giá HĐ.
+export function xepUngVien(rows, h) {
+  const lech = (x) => (x.nguon === 'ke_hoach' ? Math.abs(n(x.don_gia) - n(h.donGia)) : 0);
+  return [...rows].sort(
+    (a, b) =>
+      Number(b.nguon === 'ke_hoach') - Number(a.nguon === 'ke_hoach') ||
+      Number(b.ps === h.ps) - Number(a.ps === h.ps) ||
+      lech(a) - lech(b) ||
+      String(a.ps).localeCompare(String(b.ps), 'vi'),
+  );
+}
+
+const LOI_THAO_TAC = {
+  chi_admin_them_dot_cu: 'Nhóm đã có đợt thầu cũ, chỉ admin tạo thêm được đợt. Chọn đợt có sẵn hoặc nhờ admin.',
+  sl_vuot_hop_dong: 'SL lớn hơn SL của dòng HĐ',
+  sl_vuot_quota: 'SL lớn hơn quota đang có',
+  dot_dich_chua_toi_thang_thau: 'Đợt đích chưa tới tháng thầu.',
+  dot_dich_thieu_thang_hoac_hieu_luc: 'Đợt đích thiếu tháng thầu hoặc hiệu lực.',
+  khong_tim_thay_dot_dich: 'Đợt đích không còn, tải lại rồi chọn lại.',
+  thang_moi_chua_toi: 'Tháng thầu của đợt mới chưa tới',
+  thang_khong_hop_le: 'Tháng thầu phải có dạng yyyy-mm.',
+  hieu_luc_khong_hop_le: 'Hiệu lực phải từ 1 đến 120 tháng.',
+  san_pham_khong_thuoc_khoa: 'Sản phẩm không ứng với mã HĐ này, tải lại rồi chọn lại.',
+  quota_khong_khop_khoa: 'Mã SP trên kế hoạch không khớp mã HĐ nên chưa ghi. Kiểm tra mã SP hoặc cặp nối mã.',
+  quota_chua_chinh_thuc: 'Đã có quota chờ duyệt cho sản phẩm này, xử lý phần chờ duyệt trước.',
+  ngoai_pham_vi_nhom: 'Nhóm SP ngoài phạm vi của bạn.',
+  bo_bung_linh_kien_lam_tay: 'Bộ được bung ra linh kiện, sửa trong bảng nhập quota.',
+};
+export function loiThaoTacHd(msg) {
+  const [ma, ...ct] = String(msg || '').split(':');
+  const s = LOI_THAO_TAC[ma.trim()];
+  return s ? s + (ct.length ? ` (${ct.join(':').trim()})` : '') : msg;
+}
