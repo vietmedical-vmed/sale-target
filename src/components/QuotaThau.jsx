@@ -4,7 +4,7 @@ import { Trash2 } from './icons.jsx';
 import { fmtInt } from '../lib/format.js';
 import { Modal } from './Modal.jsx';
 import { CURRENT_MONTH, HIEN_HET_HIEU_LUC } from '../config/constants.js';
-import { hetHanDot, trangThaiDot } from '../lib/quota.js';
+import { dongNhapQuota, hetHanDot, trangThaiDot } from '../lib/quota.js';
 
 // ============ ĐỢT THẦU & QUOTA (shared.dot_thau / shared.quota_thau) ============
 // Quota đã tách khỏi sale_target: 1 nhóm SP có thể có NHIỀU đợt thầu bổ sung trong
@@ -514,31 +514,11 @@ export function QuotaThauModal({
     setBusy(false);
   };
 
-  // Một dòng = 1 sản phẩm ở 1 mức giá. Ngoài các mức giá đang có trên kế hoạch,
-  // thêm mức giá chỉ còn tồn tại bên quota để số đã nhập không bị giấu mất.
-  const lines = useMemo(() => {
-    const out = [];
-    const seen = new Set();
-    const push = (mset, prod, price, tuKeHoach) => {
-      const k = `${mset}||${prod}||${price}`;
-      if (seen.has(k)) return;
-      seen.add(k);
-      out.push({ mset, prod, price, tuKeHoach });
-    };
-    for (const it of items || []) {
-      push(it.mset || '', it.prod || '', Number(it.price) || 0, true);
-    }
-    for (const it of items || []) {
-      const qs = ctx
-        ? ctx.quotasByProduct.get(
-            prodKey(fy, ps, custId, grp, it.mset, it.prod),
-          ) || []
-        : [];
-      for (const q of qs)
-        push(it.mset || '', it.prod || '', Number(q.price) || 0, false);
-    }
-    return out;
-  }, [items, ctx, fy, ps, custId, grp]);
+  // Một dòng = 1 sản phẩm ở 1 mức giá, gồm cả sản phẩm chỉ còn quota (xem dongNhapQuota).
+  const lines = useMemo(
+    () => dongNhapQuota(items, ctx?.quotasByGroup?.get(grpKey(fy, ps, custId, grp))),
+    [items, ctx, fy, ps, custId, grp],
+  );
 
   const quotaCua = (mset, prod) =>
     (ctx
@@ -832,7 +812,11 @@ export function QuotaThauModal({
                       {!line.tuKeHoach && (
                         <span
                           className="ml-1 text-[10px] text-amber-600"
-                          title="Mức giá này không còn trên kế hoạch, chỉ còn số quota đã nhập trước đó"
+                          title={
+                            line.spCoKeHoach
+                              ? 'Mức giá này không còn trên kế hoạch, chỉ còn số quota đã nhập trước đó'
+                              : 'Sản phẩm này không có trên kế hoạch, chỉ còn số quota đã nhập trước đó'
+                          }
                         >
                           ⚠
                         </span>

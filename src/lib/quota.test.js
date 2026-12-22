@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { sanPhamAmQuota, buKhaDungBvTu, tyLeDinhMucDot, tyLeDinhMucCu, ganQuotaTheoDot, hetHanDot, quotaHetHanChuaBan, quotaSanPham } from "./quota.js";
+import { sanPhamAmQuota, buKhaDungBvTu, tyLeDinhMucDot, tyLeDinhMucCu, ganQuotaTheoDot, hetHanDot, quotaHetHanChuaBan, quotaSanPham, dongNhapQuota } from "./quota.js";
 import { MONTHS } from "../config/constants.js";
 
 const prodKey = (fy, ps, custId, grp, mset, prod) =>
@@ -280,5 +280,26 @@ describe("expired unsold quota in screens", () => {
     // cũ: 7 còn trong hạn; chính 2026-09 chưa khớp HĐ: 2026-12..2027-11 → 4/12 của 120 = 40
     expect(q.dinhMuc).toBeCloseTo(47);
     expect(q.dinhMuc).toBeCloseTo(g[0]._qDinhMuc);
+  });
+});
+
+describe("dongNhapQuota", () => {
+  const items = [{ mset: "M", prod: "SP1", price: 100 }];
+  it("hiện sản phẩm còn quota mà không có trên kế hoạch, sau các dòng kế hoạch", () => {
+    const quotas = [
+      { mset: "M", prod: "SP2", price: 50, loai: "cu", dot: 2, qty: 40 },
+      { mset: "M", prod: "SP1", price: 90, loai: "cu", dot: 1, qty: 1 },
+      { mset: "M", prod: "SP1", price: 100, loai: "cu", dot: 1, qty: 5 },
+    ];
+    expect(dongNhapQuota(items, quotas)).toEqual([
+      { mset: "M", prod: "SP1", price: 100, tuKeHoach: true, spCoKeHoach: true },
+      { mset: "M", prod: "SP1", price: 90, tuKeHoach: false, spCoKeHoach: true },
+      { mset: "M", prod: "SP2", price: 50, tuKeHoach: false, spCoKeHoach: false },
+    ]);
+  });
+  it("bỏ qua sản phẩm ngoài kế hoạch đã hết quota; không có quota vẫn chạy", () => {
+    expect(dongNhapQuota(items, [{ mset: "M", prod: "SP2", price: 50, qty: 0 }])).toHaveLength(1);
+    expect(dongNhapQuota(items, undefined)).toHaveLength(1);
+    expect(dongNhapQuota(undefined, undefined)).toEqual([]);
   });
 });

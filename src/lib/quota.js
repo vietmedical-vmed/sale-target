@@ -394,3 +394,32 @@ export function sanPhamAmQuota(rows, dotsByGroup, quotasByProduct, curMonth) {
   }
   return out;
 }
+
+// Các dòng của bảng nhập quota 1 nhóm SP: sản phẩm × mức giá trên kế hoạch, rồi mức giá chỉ
+// còn ở quota của các sản phẩm đó, cuối cùng là sản phẩm có quota > 0 mà không có trên kế
+// hoạch. Thiếu loại cuối thì đợt còn quota trông như rỗng và không xoá được.
+export function dongNhapQuota(items, quotasNhom) {
+  const out = [];
+  const seen = new Set();
+  const spKeHoach = new Set((items || []).map((it) => `${it.mset || ''}||${it.prod || ''}`));
+  const push = (x, tuKeHoach) => {
+    const mset = x.mset || '';
+    const prod = x.prod || '';
+    const price = Number(x.price) || 0;
+    const k = `${mset}||${prod}||${price}`;
+    if (seen.has(k)) return;
+    seen.add(k);
+    out.push({ mset, prod, price, tuKeHoach, spCoKeHoach: spKeHoach.has(`${mset}||${prod}`) });
+  };
+  for (const it of items || []) push(it, true);
+  const theoSp = new Map();
+  for (const q of quotasNhom || []) {
+    const k = `${q.mset || ''}||${q.prod || ''}`;
+    if (!theoSp.has(k)) theoSp.set(k, []);
+    theoSp.get(k).push(q);
+  }
+  for (const k of spKeHoach) for (const q of theoSp.get(k) || []) push(q, false);
+  for (const [k, qs] of theoSp)
+    if (!spKeHoach.has(k)) for (const q of qs) if (Number(q.qty) > 0) push(q, false);
+  return out;
+}
