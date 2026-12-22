@@ -1773,6 +1773,49 @@ Deno.serve(async (req) => {
       return json({ ok: true, result: data, gan: gan.data ?? null });
     }
 
+    // Xử lý hàng loạt: đọc dòng quota / HĐ / sản phẩm ứng viên của nhiều khoá để app lập đề xuất.
+    if (action === "ktDuLieuHangLoat") {
+      const khoa = (Array.isArray(payload.khoa) ? payload.khoa : [])
+        .map((x: Record<string, unknown>) => ({ kh: String(x?.kh || ""), khoa: String(x?.khoa || "") }))
+        .filter((x: { kh: string; khoa: string }) => x.kh && x.khoa);
+      if (!khoa.length) return json({ ok: true, rows: [] });
+      if (khoa.length > 500) return json({ ok: false, error: "too_many_items" }, 400);
+      const { data, error } = await db.schema("app_sale").rpc("du_lieu_khoa_hang_loat", { p_khoa: khoa });
+      if (error) throw new Error(error.message);
+      const { p_groups } = scopeParams(sess);
+      const rows = ((data || []) as Record<string, unknown>[]).map((r) => ({
+        ...r,
+        ungVien: (r.ungVien as Record<string, unknown>[])
+          .filter((u) => !p_groups || p_groups.includes(String(u.nhom))),
+      }));
+      return json({ ok: true, rows });
+    }
+
+    // Ghi một lô (≤ 50 dòng), trả kết quả từng dòng. Gắn lại liên kết quota ↔ HĐ tốn thời gian nên
+    // app gọi một lần cuối với ketThuc = true thay vì sau mỗi lô.
+    if (action === "ktGhiHangLoat") {
+      const viec = Array.isArray(payload.viec) ? payload.viec as Record<string, unknown>[] : [];
+      if (viec.length > 50) return json({ ok: false, error: "too_many_items" }, 400);
+      let rows: Record<string, unknown>[] = [];
+      if (viec.length) {
+        const { data, error } = await db.schema("app_sale").rpc("ghi_quota_theo_hop_dong", {
+          p_viec: viec.map((v) => ({ ...v, chanVuot: true })),
+          p_tao_dot_cu: sess.r === "admin", p_groups: scopeParams(sess).p_groups,
+          p_nguoi: sess.n || sess.u,
+        });
+        if (error) return json({ ok: false, error: error.message }, 409);
+        rows = (data || []) as Record<string, unknown>[];
+        await writeAuditLog(db, sess, "ktGhiHangLoat", rows.filter((r) => r.ok).length, { viec, ketQua: rows });
+      }
+      let gan = null;
+      if (payload.ketThuc) {
+        const g = await db.schema("app_sale").rpc("chay_gan_quota_hop_dong", { p_actor: sess.u || null });
+        if (g.error) throw new Error(g.error.message);
+        gan = g.data;
+      }
+      return json({ ok: true, rows, gan });
+    }
+
     // Ghép mã quota → khoá HĐ riêng 1 KH rồi chạy lại gắn liên kết tự động để thấy kết quả ngay.
     if (action === "ktThemAlias") {
       const kh = String(payload.kh || "").trim();

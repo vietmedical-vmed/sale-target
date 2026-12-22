@@ -4,7 +4,7 @@ import { Modal } from './Modal.jsx';
 import { api } from '../api/client.js';
 import { fmtInt, moneyTy3 } from '../lib/format.js';
 import {
-  TRANG_THAI, trangThaiCua, LOAI_DOT, slHdConThieu, chonSanChoViec, xepUngVien, loiThaoTacHd,
+  TRANG_THAI, trangThaiCua, LOAI_DOT, slHdConThieu, chonSanChoViec, xepUngVien, loiThaoTacHd, soThang,
 } from '../lib/kiemTraThau.js';
 import { CURRENT_MONTH } from '../config/constants.js';
 
@@ -281,15 +281,6 @@ export const KqPill = ({ kq }) => (
 // trong năm ('trong'). Gắn khác cửa sổ = dấu hiệu quota bị phân loại nhầm.
 const khacCuaSo = (ttQuota, cuaSoHd) =>
   (ttQuota === 'cu' && cuaSoHd === 'trong') || (ttQuota !== 'cu' && cuaSoHd === 'truoc');
-// Hiệu lực theo HĐ = số tháng tính cả tháng ký lẫn tháng hết hạn, để tháng hết hiệu lực
-// (tháng thầu + HL − 1) trùng tháng hết hạn HĐ (migration 20261125110000).
-const soThang = (tu, den) => {
-  if (!tu || !den) return null;
-  const [y1, m1] = tu.split('-').map(Number);
-  const [y2, m2] = den.split('-').map(Number);
-  const n = y2 * 12 + m2 - (y1 * 12 + m1) + 1;
-  return n >= 1 && n <= 120 ? n : null;
-};
 
 // Mã dưới tên SP / hàng hoá, cùng định dạng cho dòng quota và dòng HĐ để dễ so: mã chung
 // (danh mục HĐ) + mã SP (danh mục kế hoạch). Mã nào không tra được trong danh mục thì '—'.
@@ -309,11 +300,11 @@ const nutGhi =
 const soCua = (v) => Number(String(v).replace(',', '.'));
 
 // Chọn đợt đích + tháng / hiệu lực của đợt mới. dot '' = tự chọn theo HĐ.
-function ChonDotDich({ loai, dots, v, onChange }) {
+function ChonDotDich({ dots, v, onChange }) {
   return (
     <>
       <select value={v.dot} onChange={(e) => onChange({ dot: e.target.value })} aria-label="Đợt đích" className={oNhap}>
-        <option value="">{loai === 'cu' ? 'Đợt của HĐ này (chưa có thì tạo mới)' : 'Đợt mới theo HĐ'}</option>
+        <option value="">Đợt của HĐ này (chưa có thì tạo mới)</option>
         {dots.map((d) => (
           <option key={d.dot} value={d.dot}>
             Đợt {d.dot} · {d.thang || 'chưa có tháng'}
@@ -383,7 +374,7 @@ export function KhungVeThauCu({ q, h, dots, isAdmin, busy, onGhi }) {
         <span className="text-slate-600">Chuyển</span>
         <input value={sl} onChange={(e) => setSl(e.target.value)} aria-label="SL chuyển" className={`w-20 text-right tabular-nums ${oNhap}`} />
         <span className="text-slate-400">/ {fmtInt(toiDa)} sang</span>
-        <ChonDotDich loai="cu" dots={dotDung(dots, 'cu')} v={v} onChange={(p) => setV((x) => ({ ...x, ...p }))} />
+        <ChonDotDich dots={dotDung(dots, 'cu')} v={v} onChange={(p) => setV((x) => ({ ...x, ...p }))} />
         <button onClick={ghi} disabled={busy} className={nutGhi}>
           {busy && <Loader2 size={12} className="animate-spin" />}
           Chuyển sang thầu cũ
@@ -499,7 +490,7 @@ export function KhungThemQuota({ kh, khoa, h, slThieu, dotsOf, isAdmin, busy, on
                 <option value="bo_sung">Thầu bổ sung</option>
               </select>
             )}
-            <ChonDotDich loai={loai} dots={dotDung(dotsOf && u ? dotsOf(u.ps, kh, u.nhom) : [], loai)} v={v} onChange={(p) => setV((x) => ({ ...x, ...p }))} />
+            <ChonDotDich dots={dotDung(dotsOf && u ? dotsOf(u.ps, kh, u.nhom) : [], loai)} v={v} onChange={(p) => setV((x) => ({ ...x, ...p }))} />
             <button onClick={ghi} disabled={busy || !u} className={nutGhi}>
               {busy && <Loader2 size={12} className="animate-spin" />}
               Thêm quota

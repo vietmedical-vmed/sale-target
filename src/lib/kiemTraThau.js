@@ -254,6 +254,10 @@ export function xepUngVien(rows, h) {
 }
 
 const LOI_THAO_TAC = {
+  hd_da_du_quota: 'HĐ đã đủ quota, có thể đã được ghi trước đó',
+  khong_tim_thay_quota: 'Dòng quota không còn, tải lại đối chiếu.',
+  quota_khong_phai_chinh_bo_sung: 'Dòng quota không còn là thầu chính / bổ sung, tải lại đối chiếu.',
+  quota_khong_phai_1_4: 'Dòng quota không còn là thầu cũ, tải lại đối chiếu.',
   chi_admin_them_dot_cu: 'Nhóm đã có đợt thầu cũ, chỉ admin tạo thêm được đợt. Chọn đợt có sẵn hoặc nhờ admin.',
   sl_vuot_hop_dong: 'SL lớn hơn SL của dòng HĐ',
   sl_vuot_quota: 'SL lớn hơn quota đang có',
@@ -273,4 +277,158 @@ export function loiThaoTacHd(msg) {
   const [ma, ...ct] = String(msg || '').split(':');
   const s = LOI_THAO_TAC[ma.trim()];
   return s ? s + (ct.length ? ` (${ct.join(':').trim()})` : '') : msg;
+}
+
+// ---------- xử lý hàng loạt ----------
+// Hiệu lực theo HĐ = số tháng tính cả tháng ký lẫn tháng hết hạn, để tháng hết hiệu lực
+// (tháng thầu + HL − 1) trùng tháng hết hạn HĐ (migration 20261125110000).
+export const soThang = (tu, den) => {
+  if (!tu || !den) return null;
+  const [y1, m1] = tu.split('-').map(Number);
+  const [y2, m2] = den.split('-').map(Number);
+  const t = y2 * 12 + m2 - (y1 * 12 + m1) + 1;
+  return t >= 1 && t <= 120 ? t : null;
+};
+export const chiaLo = (ds, co) => {
+  const out = [];
+  for (let i = 0; i < ds.length; i += co) out.push(ds.slice(i, i + co));
+  return out;
+};
+export const laViecHangLoat = (v) => v.buoc === 'hd' && (v.nnMa === 'hd_thieu_quota' || v.nnMa === 'nham_loai');
+
+// Giá HĐ hay lệch giá quota đúng 5% VAT: lệch tới 6% coi là cùng giá.
+const LECH_GIA = 0.06;
+const slCua = (h) => n(h.cuaSo === 'truoc' ? h.conLai : h.soLuong);
+
+// Lập đề xuất cho các việc đã chọn. duLieu: Map 'kh|khoa' → { quota, hopDong, ungVien }.
+// dong: mỗi phần tử = 1 lần ghi (1 dòng HĐ × 1 sản phẩm / dòng quota); canXem rỗng = chọn sẵn.
+// boQua: việc không lập được đề xuất, kèm lý do.
+export function deXuatHangLoat(viecs, duLieu) {
+  const dong = [];
+  const boQua = [];
+  const daXet = new Set();
+  for (const v of viecs) {
+    if (!laViecHangLoat(v)) continue;
+    const r = v.row;
+    const khoa = r.kh + '|' + r.khoa;
+    // Nhầm loại xét cả 2 chiều trên cùng khoá; 2 việc (1.4 và trong năm) của khoá chỉ làm 1 lần.
+    const cs = v.cuaSo === 'fy' ? 'trong' : 'truoc';
+    const dau = khoa + '|' + (v.nnMa === 'nham_loai' ? 'chuyen' : 'them|' + cs);
+    if (daXet.has(dau)) continue;
+    daXet.add(dau);
+    const bo = (lyDo) => boQua.push({ id: dau, kh: r.kh, tenKh: r.tenKh || r.kh, sp: r.tenSp || r.khoa, lyDo });
+    const d = duLieu.get(khoa);
+    if (!d) {
+      bo('Không còn dữ liệu đối chiếu, tải lại');
+      continue;
+    }
+    const ds = v.nnMa === 'nham_loai' ? dongDoiLoai(d) : dongThemQuota(d, cs);
+    if (ds.lyDo) {
+      bo(ds.lyDo);
+      continue;
+    }
+    ds.forEach((x, i) =>
+      dong.push({
+        ...x,
+        id: `${dau}|${i}`,
+        kh: r.kh,
+        tenKh: r.tenKh || r.kh,
+        giaTri: x.sl * x.donGia,
+        payload: { ...x.payload, viec: x.viec, kh: r.kh, khoa: r.khoa, loai: x.loai, sl: x.sl },
+      }),
+    );
+  }
+  return { dong, boQua };
+}
+
+const theoHdCua = (h) => {
+  const thang = (h.ngayKy || '').slice(0, 7);
+  return { itemId: h.itemId, thang, hieuLuc: soThang(thang, (h.thoiHan || '').slice(0, 7)) };
+};
+const hienHd = (h) => ({ soHd: h.soHd || h.maHd, ngayKy: h.ngayKy || '—', thoiHan: h.thoiHan || '—' });
+const LY_DO_HAN = 'HĐ thiếu hoặc sai thời hạn, làm từng việc để tự nhập hiệu lực';
+
+function dongThemQuota(d, cs) {
+  if (slHdConThieu(cs, d.quota, d.hopDong) <= 0) return { lyDo: 'HĐ đã đủ quota, tải lại đối chiếu' };
+  if (!d.ungVien.length)
+    return { lyDo: 'PS chưa có kế hoạch nhóm SP này ở khách hàng, hoặc mã HĐ chưa nối mã SP' };
+  let thieu = slHdConThieu(cs, d.quota, d.hopDong);
+  const out = [];
+  let loiHan = false;
+  let loiGia = false;
+  for (const h of d.hopDong) {
+    if (h.cuaSo !== cs || !(slCua(h) > 0) || !(thieu > 0)) continue;
+    const t = theoHdCua(h);
+    if (!t.hieuLuc) {
+      loiHan = true;
+      continue;
+    }
+    const xep = xepUngVien(d.ungVien, h);
+    const u = xep[0];
+    const cung = xep.filter((x) => x.nguon === u.nguon);
+    const giaHd = Math.round(n(h.donGia));
+    const donGia = n(u.don_gia) || giaHd;
+    if (!(donGia > 0)) {
+      loiGia = true;
+      continue;
+    }
+    const canXem = [];
+    if (u.nguon !== 'ke_hoach') canXem.push('SP chưa có trong kế hoạch');
+    else if (giaHd > 0 && Math.abs(donGia - giaHd) / giaHd > LECH_GIA) canXem.push('giá kế hoạch lệch giá HĐ');
+    if (u.ps !== h.ps && new Set(cung.map((x) => x.ps)).size > 1) canXem.push('nhiều PS, chưa rõ PS nào');
+    if (new Set(cung.filter((x) => x.ps === u.ps).map((x) => `${x.nhom}|${x.bo_vat_tu}|${x.san_pham}`)).size > 1)
+      canXem.push('nhiều sản phẩm cùng mã HĐ');
+    const sl = Math.min(slCua(h), thieu);
+    thieu -= sl;
+    out.push({
+      viec: 'them', loai: cs === 'truoc' ? 'cu' : 'chinh', sl, donGia, canXem, ps: u.ps, nhom: u.nhom, sp: u.san_pham,
+      ...hienHd(h),
+      payload: { ...t, ps: u.ps, nhom: u.nhom, boVatTu: u.bo_vat_tu, sanPham: u.san_pham, donGia },
+    });
+  }
+  if (!out.length)
+    return { lyDo: loiGia ? 'HĐ và kế hoạch không có đơn giá, làm từng việc để tự nhập giá' : loiHan ? LY_DO_HAN : 'Không còn dòng HĐ phù hợp' };
+  if (thieu > 0) out[0].canXem.push('chỉ bù được một phần (có HĐ sai thời hạn hoặc không có giá)');
+  return out;
+}
+
+// Chỉ chuyển phần quota dư so với HĐ của cửa sổ đang ghi, và không quá phần HĐ còn thiếu của cửa sổ đích.
+function dongDoiLoai(d) {
+  if (d.quota.some((q) => q.bung)) return { lyDo: 'Bộ được bung ra linh kiện, sửa trong bảng nhập quota' };
+  const out = [];
+  let loiHan = false;
+  const chieu = (nguon, csNguon, csDich, loai) => {
+    const tongQ = nguon.reduce((s, q) => s + n(q.soLuong), 0);
+    const tongH = d.hopDong.filter((h) => h.cuaSo === csNguon).reduce((s, h) => s + slCua(h), 0);
+    let con = Math.min(Math.max(0, tongQ - tongH), slHdConThieu(csDich, d.quota, d.hopDong));
+    const qs = nguon.map((q) => ({ q, con: n(q.soLuong) }));
+    for (const h of d.hopDong) {
+      if (h.cuaSo !== csDich) continue;
+      let conH = slCua(h);
+      const t = theoHdCua(h);
+      if (conH > 0 && con > 0 && !t.hieuLuc) {
+        loiHan = true;
+        continue;
+      }
+      for (const x of qs) {
+        const sl = Math.min(conH, con, x.con);
+        if (!(sl > 0)) continue;
+        conH -= sl;
+        con -= sl;
+        x.con -= sl;
+        out.push({
+          viec: 'chuyen', loai, sl, donGia: n(x.q.donGia), ps: x.q.ps, nhom: x.q.nhom, sp: x.q.sp,
+          tu: `${LOAI_DOT[x.q.loai]} đợt ${x.q.dot}`,
+          canXem: tongH > 0 ? ['chỉ chuyển phần dư, HĐ cửa sổ kia vẫn giữ quota'] : new Set(nguon.map((q) => q.ps)).size > 1 ? ['quota của nhiều PS'] : [],
+          ...hienHd(h),
+          payload: { ...t, quotaId: x.q.quotaId },
+        });
+      }
+    }
+  };
+  chieu(d.quota.filter((q) => q.tt === 'on' && q.loai !== 'cu'), 'trong', 'truoc', 'cu');
+  chieu(d.quota.filter((q) => q.tt === 'cu'), 'truoc', 'trong', 'chinh');
+  if (!out.length)
+    return { lyDo: loiHan ? LY_DO_HAN : 'Không có quota dư để đổi loại (quota upcoming, hoặc HĐ hai bên đã đủ)' };
+  return out;
 }

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { slHdConThieu, chonSanChoViec, xepUngVien, loiThaoTacHd } from "./kiemTraThau.js";
+import { slHdConThieu, chonSanChoViec, xepUngVien, loiThaoTacHd, deXuatHangLoat, soThang, chiaLo } from "./kiemTraThau.js";
 
 const hdCu = { itemId: 1, cuaSo: "truoc", soLuong: 100, conLai: 40 };
 const hdMoi = { itemId: 2, cuaSo: "trong", soLuong: 30, conLai: null };
@@ -52,5 +52,59 @@ describe("loiThaoTacHd", () => {
   it("dịch mã lỗi đã biết, giữ nguyên lỗi lạ", () => {
     expect(loiThaoTacHd("sl_vuot_hop_dong: tối đa 40")).toBe("SL lớn hơn SL của dòng HĐ (tối đa 40)");
     expect(loiThaoTacHd("lỗi khác: x")).toBe("lỗi khác: x");
+  });
+});
+
+describe("soThang / chiaLo", () => {
+  it("tính cả tháng ký và tháng hết hạn, từ chối hạn sai", () => {
+    expect(soThang("2025-08", "2027-07")).toBe(24);
+    expect(soThang("2026-06", "2017-12")).toBe(null);
+  });
+  it("chia đủ phần tử", () => {
+    expect(chiaLo([1, 2, 3, 4, 5], 2)).toEqual([[1, 2], [3, 4], [5]]);
+    expect(chiaLo([], 2)).toEqual([]);
+  });
+});
+
+describe("deXuatHangLoat", () => {
+  const viec = (nnMa, cuaSo) => ({ buoc: "hd", nnMa, cuaSo, row: { kh: "K", khoa: "C:1", tenSp: "SP" } });
+  const hd = (o) => ({ itemId: 1, soHd: "1", ps: "A", ngayKy: "2025-08-01", thoiHan: "2027-07-01", cuaSo: "truoc", soLuong: 100, conLai: 40, donGia: 105, ...o });
+  const uv = (o) => ({ nguon: "ke_hoach", ps: "A", nhom: "G", bo_vat_tu: "L", san_pham: "SP", don_gia: 100, ...o });
+  const q = (o) => ({ quotaId: 11, ps: "A", loai: "chinh", dot: 1, tt: "on", nhom: "G", sp: "SP", soLuong: 50, sl: 50, donGia: 100, bung: false, ...o });
+  const chay = (v, d) => deXuatHangLoat(v, new Map([["K|C:1", { quota: [], hopDong: [], ungVien: [], ...d }]]));
+
+  it("thiếu quota: chia phần thiếu theo từng dòng HĐ, giá lệch 5% VAT vẫn sẵn sàng", () => {
+    const r = chay([viec("hd_thieu_quota", "14")], {
+      quota: [q({ loai: "cu", tt: "cu", sl: 20 })], hopDong: [hd(), hd({ itemId: 2, conLai: 30 })], ungVien: [uv()],
+    });
+    expect(r.dong.map((x) => [x.payload.itemId, x.sl, x.loai, x.canXem.length])).toEqual([[1, 40, "cu", 0], [2, 10, "cu", 0]]);
+    expect(r.dong[0].payload).toMatchObject({ viec: "them", kh: "K", khoa: "C:1", thang: "2025-08", hieuLuc: 24, donGia: 100 });
+  });
+  it("thiếu quota: SP ngoài kế hoạch, giá lệch, nhiều PS phải xem lại", () => {
+    const mot = (ungVien, h) => chay([viec("hd_thieu_quota", "14")], { hopDong: [hd(h)], ungVien }).dong[0];
+    expect(mot([uv({ nguon: "danh_muc", don_gia: null })])).toMatchObject({ donGia: 105, canXem: ["SP chưa có trong kế hoạch"] });
+    expect(mot([uv({ don_gia: 60 })]).canXem).toEqual(["giá kế hoạch lệch giá HĐ"]);
+    expect(mot([uv({ ps: "B" }), uv({ ps: "C" })]).canXem).toEqual(["nhiều PS, chưa rõ PS nào"]);
+    expect(mot([uv({ ps: "B" }), uv()]).canXem).toEqual([]);
+  });
+  it("không lập được thì báo lý do", () => {
+    const v = [viec("hd_thieu_quota", "14")];
+    expect(chay(v, { hopDong: [hd()] }).boQua).toHaveLength(1);
+    expect(chay(v, { hopDong: [hd({ thoiHan: null })], ungVien: [uv()] }).boQua[0].lyDo).toMatch(/thời hạn/);
+    expect(deXuatHangLoat(v, new Map()).boQua).toHaveLength(1);
+    expect(chay(v, { hopDong: [hd({ donGia: -1 })], ungVien: [uv({ don_gia: null })] }).boQua[0].lyDo).toMatch(/đơn giá/);
+  });
+  it("nhầm loại: chỉ chuyển phần dư, 2 việc cùng khoá làm 1 lần", () => {
+    const moi = hd({ itemId: 3, cuaSo: "trong", soLuong: 30, conLai: null, ngayKy: "2026-05-01" });
+    const r = chay([viec("nham_loai", "14"), viec("nham_loai", "fy")], { quota: [q()], hopDong: [hd(), moi] });
+    expect(r.dong.map((x) => [x.viec, x.loai, x.sl, x.payload.quotaId, x.payload.itemId])).toEqual([["chuyen", "cu", 20, 11, 1]]);
+    expect(r.dong[0].canXem).toHaveLength(1);
+  });
+  it("nhầm loại chiều 1.4 → chính; upcoming và bộ bung thì bỏ qua", () => {
+    const moi = hd({ itemId: 3, cuaSo: "trong", soLuong: 30, conLai: null, ngayKy: "2026-05-01" });
+    const v = [viec("nham_loai", "fy")];
+    expect(chay(v, { quota: [q({ loai: "cu", tt: "cu" })], hopDong: [moi] }).dong[0]).toMatchObject({ loai: "chinh", sl: 30, canXem: [] });
+    expect(chay(v, { quota: [q({ tt: "up" })], hopDong: [hd()] }).boQua).toHaveLength(1);
+    expect(chay(v, { quota: [q({ bung: true })], hopDong: [hd()] }).boQua).toHaveLength(1);
   });
 });

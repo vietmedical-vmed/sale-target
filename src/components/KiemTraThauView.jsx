@@ -9,9 +9,10 @@ import { fmtInt, moneyTy3 } from '../lib/format.js';
 import { api } from '../api/client.js';
 import {
   BUOC, TRANG_THAI, LOAI_DOT, NHOM_THEO, khoaDot, tenDot, khoaXuLy, trangThaiCua,
-  nhomLyDoAm, viecHopDong, tyLeKhopHopDong, gomNhom, banTruoc,
+  nhomLyDoAm, viecHopDong, tyLeKhopHopDong, gomNhom, banTruoc, laViecHangLoat,
 } from '../lib/kiemTraThau.js';
 import { XuLyPill, XuLyModal, BangNhom, ChiTietKhoaModal, KqPill, CanhBoSungModal } from './KiemTraThauParts.jsx';
+import { KtHangLoatModal } from './KtHangLoat.jsx';
 
 // Tab "Kiểm tra thông tin thầu" (admin + manager). 3 bước theo thứ tự phụ thuộc:
 //  1. Đợt chính / bổ sung thiếu tháng thầu hoặc hiệu lực (quota không nhập thêm được), và
@@ -384,7 +385,10 @@ export function KiemTraThauView({
     });
   const chonList = useMemo(() => locDuoc.filter((x) => selected.has(x.key)), [locDuoc, selected]);
 
+  const chonHangLoat = useMemo(() => chonList.filter((x) => laViecHangLoat(x)), [chonList]);
+
   // ----- popup -----
+  const [hangLoat, setHangLoat] = useState(null); // [việc] đang xử lý hàng loạt
   const [suaQuota, setSuaQuota] = useState(null);
   const [chiTiet, setChiTiet] = useState(null);
   const itemsNhom = (fy, ps, custId, grp) => {
@@ -834,6 +838,15 @@ export function KiemTraThauView({
           <button onClick={() => setSuaXuLy(chonList)} className="px-2.5 py-1 rounded-md bg-white border border-emerald-300 text-emerald-700 hover:bg-emerald-100">
             Cập nhật xử lý…
           </button>
+          {buoc === 'hd' && canEdit && chonHangLoat.length > 0 && (
+            <button
+              onClick={() => setHangLoat(chonHangLoat)}
+              title="Lập bảng đề xuất cho các việc “Có HĐ, thiếu quota” và “Nhầm loại” đã chọn, xem lại rồi mới ghi"
+              className="px-2.5 py-1 rounded-md bg-white border border-blue-300 text-blue-700 hover:bg-blue-50"
+            >
+              Thêm quota / đổi loại hàng loạt ({fmtInt(chonHangLoat.length)})…
+            </button>
+          )}
           <button onClick={() => setSelected(new Set())} className="px-2 py-1 text-slate-500 hover:text-slate-800">
             Bỏ chọn
           </button>
@@ -912,6 +925,17 @@ export function KiemTraThauView({
           onQuotaDoi={async () => {
             // Quota / đợt đổi trên server: nạp lại để lưới, bước 1 và bước 2 thấy ngay.
             if (ctx.napLai) await ctx.napLai();
+          }}
+        />
+      )}
+      {hangLoat && (
+        <KtHangLoatModal
+          viecs={hangLoat}
+          onClose={() => setHangLoat(null)}
+          onXong={async () => {
+            setSelected(new Set());
+            if (ctx.napLai) await ctx.napLai();
+            await taiHd();
           }}
         />
       )}
