@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { sanPhamAmQuota, buKhaDungBvTu, tyLeDinhMucDot, tyLeDinhMucCu, ganQuotaTheoDot, hetHanDot, quotaHetHanChuaBan, quotaSanPham, dongNhapQuota } from "./quota.js";
+import { sanPhamAmQuota, buKhaDungBvTu, tyLeDinhMucDot, tyLeDinhMucCu, ganQuotaTheoDot, hetHanDot, quotaHetHanChuaBan, quotaSanPham, dongNhapQuota, dotKhopHopDong } from "./quota.js";
 import { MONTHS } from "../config/constants.js";
 
 const prodKey = (fy, ps, custId, grp, mset, prod) =>
@@ -301,5 +301,19 @@ describe("dongNhapQuota", () => {
     expect(dongNhapQuota(items, [{ mset: "M", prod: "SP2", price: 50, qty: 0 }])).toHaveLength(1);
     expect(dongNhapQuota(items, undefined)).toHaveLength(1);
     expect(dongNhapQuota(undefined, undefined)).toEqual([]);
+  });
+});
+
+describe("dotKhopHopDong", () => {
+  const hds = [{ ngayKy: "2026-06-23", thoiHan: "2027-06-23" }];
+  it("chỉ khớp khi cả tháng thầu lẫn tháng hết hạn trùng hợp đồng", () => {
+    expect(dotKhopHopDong("2026-06", 13, hds)).toBe(true);
+    expect(dotKhopHopDong("2026-04", 12, hds)).toBe(false);
+    expect(dotKhopHopDong("2026-06", 12, hds)).toBe(false);
+  });
+  it("thiếu thông tin đợt hoặc hạn hợp đồng thì không khớp", () => {
+    expect(dotKhopHopDong("", "", hds)).toBe(false);
+    expect(dotKhopHopDong("2026-06", 13, [{ ngayKy: "2026-06-23", thoiHan: null }])).toBe(false);
+    expect(dotKhopHopDong("2026-06", 13, undefined)).toBe(false);
   });
 });

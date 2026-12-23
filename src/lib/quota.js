@@ -21,6 +21,14 @@ export function hetHanDot(thang, hieuLuc, coHd = false) {
   return `${Math.floor(t / 12)}-${String((t % 12) + 1).padStart(2, '0')}`;
 }
 
+// Đợt có tháng thầu và tháng hết hạn trùng với một hợp đồng đã gắn (hds: { ngayKy, thoiHan }).
+export function dotKhopHopDong(thang, hieuLuc, hds) {
+  const het = hetHanDot(thang, hieuLuc, true);
+  return !!het && (hds || []).some(
+    (h) => String(h.ngayKy || '').slice(0, 7) === thang && String(h.thoiHan || '').slice(0, 7) === het,
+  );
+}
+
 // Trạng thái quota của 1 đợt so với tháng hiện tại:
 //   'up'  — chưa tới tháng thầu, hoặc đợt còn thiếu tháng / hiệu lực
 //   'on'  — đang trong hiệu lực, HOẶC đã hết hạn nhưng trong năm tài chính đang xem

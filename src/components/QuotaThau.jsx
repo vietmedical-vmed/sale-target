@@ -4,7 +4,7 @@ import { Trash2 } from './icons.jsx';
 import { fmtInt } from '../lib/format.js';
 import { Modal } from './Modal.jsx';
 import { CURRENT_MONTH, HIEN_HET_HIEU_LUC } from '../config/constants.js';
-import { dongNhapQuota, hetHanDot, trangThaiDot } from '../lib/quota.js';
+import { dongNhapQuota, dotKhopHopDong, hetHanDot, trangThaiDot } from '../lib/quota.js';
 
 // ============ ĐỢT THẦU & QUOTA (shared.dot_thau / shared.quota_thau) ============
 // Quota đã tách khỏi sale_target: 1 nhóm SP có thể có NHIỀU đợt thầu bổ sung trong
@@ -244,11 +244,13 @@ export function DotThauPanel({ fy, ps, custId, grp, locked, onThemDot }) {
     const info = hd.theoDot.get(`${d.loai}|${d.dot}`);
     return info ? <DotHopDongTag info={info} soSp={soSpCua(d)} ghiChu={ghiChu} /> : null;
   };
-  // HĐ đã phủ đủ mọi SP có quota của đợt: tháng thầu / hiệu lực theo HĐ, chỉ hiện nhãn HĐ,
-  // không cho sửa. Đợt còn thiếu tháng / hiệu lực thì vẫn phải hiện ô để điền.
+  // HĐ đã phủ đủ mọi SP có quota của đợt VÀ tháng thầu / hạn của đợt trùng HĐ: chỉ hiện nhãn
+  // HĐ, không cho sửa. Đợt thiếu tháng / hiệu lực hoặc lệch HĐ thì vẫn hiện ô để sửa.
   const hdPhuDu = (d) => {
     const n = soSpCua(d);
-    return !!d.coHd && dotDuThongTin(d) && n > 0 && (hd.theoDot.get(`${d.loai}|${d.dot}`)?.dongs.size || 0) >= n;
+    const info = hd.theoDot.get(`${d.loai}|${d.dot}`);
+    return !!d.coHd && dotDuThongTin(d) && n > 0 && !!info && info.dongs.size >= n
+      && dotKhopHopDong(d.thang, d.thoiGian, info.ds);
   };
   const dangTaiHd = !!ctx.taiHopDongNhom && !hd.co && !hd.err;
   const oDot = (d, khoa) => {
