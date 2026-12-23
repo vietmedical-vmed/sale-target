@@ -108,6 +108,9 @@ table thead th { text-align: center !important; }
   top: calc(var(--detail-cust-h, 0px) + var(--detail-grp-h, 0px) + var(--detail-sb-h, 0px));
   z-index: 20;
 }
+/* Bảng Ngoài kế hoạch nằm trong khung cuộn ngang riêng: thead dính sẽ bị `top` ở trên
+   đẩy xuống đè lên dòng dữ liệu, nên để tĩnh. */
+.detail-box .oop-tbl thead { position: static; }
 .detail-box thead tr { background: #fff; }
 .detail-box thead th[rowspan] {
   text-align: center !important;

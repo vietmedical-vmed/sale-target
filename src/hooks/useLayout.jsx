@@ -107,6 +107,9 @@ export function DetailScrollBox({ children, scrollRef }) {
         const boxL = box.getBoundingClientRect().left;
         stickyIndent =
           custEl.getBoundingClientRect().left - boxL + box.scrollLeft;
+      } else {
+        // Lọc chỉ còn thẻ Ngoài kế hoạch: không có thẻ KH nào để đo mốc trái.
+        stickyIndent = leftPad;
       }
       const vw = box.clientWidth - stickyIndent - rightPad;
       box.style.setProperty('--detail-cust-h', custH + 'px');

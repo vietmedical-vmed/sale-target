@@ -163,7 +163,7 @@ export function OopBlock({ oop, embedded, canAdd, isAdmin, busy, onAdd, onAddAll
     );
   };
   return (
-    <div className={embedded ? 'border-t border-amber-200' : ''}>
+    <div className={embedded ? 'border-t border-amber-200 meta-sticky-l' : ''}>
       {embedded && (
         <div
           role="button"
@@ -187,7 +187,7 @@ export function OopBlock({ oop, embedded, canAdd, isAdmin, busy, onAdd, onAddAll
         <div className="flex justify-end px-4 py-2 bg-amber-50/50">{addAll}</div>
       )}
       {open && (
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto scroll-shadow oop-tbl">
           <table className="border-collapse min-w-full">
             <thead>
               <tr>
@@ -268,7 +268,7 @@ export const OopCustomerCard = React.memo(function OopCustomerCard({
   ...rest
 }) {
   return (
-    <div className="bg-white rounded-lg border border-amber-200 mb-3 shadow-sm">
+    <div className="bg-white rounded-lg border border-amber-200 mb-3 shadow-sm meta-sticky-l">
       <div className="flex items-stretch">
         <button onClick={onToggle} className="flex-1 min-w-0 flex items-stretch text-left">
           <div className="bg-amber-500 text-white px-3 py-3 flex flex-col items-center justify-center min-w-[88px]">
