@@ -5,6 +5,7 @@ import { fmtTy3, moneyTy3 } from '../lib/format.js';
 import { useFitHeight, useSummaryScrollbar, useStickyRows } from '../hooks/useLayout.jsx';
 import { deaccent } from '../lib/text.js';
 import { exportSoSanhKeHoach } from '../lib/excel.js';
+import { ghepTargetDauNam } from '../lib/soSanhKeHoach.js';
 import { api } from '../api/client.js';
 
 // Dòng từ RPC so_sanh_chot_ke_hoach (mảng gọn, chi tiết PS × KH × nhóm SP × tháng):
@@ -51,7 +52,7 @@ const dongChot = (k) =>
   (k.nguon === 'tu_dong' ? 'thực hiện tự động' : `thực hiện thủ công${k.nguoi ? ' bởi ' + k.nguoi : ''}`);
 const coDoi = (g) => Math.round(g.dtB - g.dtA) !== 0;
 
-// Gộp đệ quy theo CAP[cap..]; mỗi nút giữ tổng A/B, tổng theo tháng và nút con.
+// Gộp đệ quy theo CAP[cap..]; mỗi nút giữ target đầu năm, tổng A/B, tổng theo tháng và nút con.
 function dungCay(list, cap, chaKey) {
   const c = CAP[cap];
   const m = new Map();
@@ -59,9 +60,10 @@ function dungCay(list, cap, chaKey) {
     const k = chaKey + '|' + c.key(r);
     let g = m.get(k);
     if (!g) {
-      g = { k, cap, ten: c.ten(r), phu: c.phu ? c.phu(r) : '', dtA: 0, dtB: 0, thang: new Map(), rows: [] };
+      g = { k, cap, ten: c.ten(r), phu: c.phu ? c.phu(r) : '', dn: 0, dtA: 0, dtB: 0, thang: new Map(), rows: [] };
       m.set(k, g);
     }
+    g.dn += r.dn;
     g.dtA += r.dtA;
     g.dtB += r.dtB;
     const t = g.thang.get(r.mo) || { dtA: 0, dtB: 0, khA: 0, khB: 0 };
@@ -107,7 +109,8 @@ const TH_CON = 'px-2 py-1 text-right text-[9.5px] font-medium uppercase border-b
 // So sánh DThu KH update giữa 2 bản chụp hằng tháng (hoặc bản chụp với dữ liệu hiện tại),
 // chi tiết PS → khách hàng → nhóm sản phẩm. Bản chụp tự động lúc 23:59 ngày hạn chót
 // sale điền (deadline_day); admin chụp tay được.
-export function SoSanhKeHoachView({ viewBu, isAdmin = false, curMonth = '' }) {
+// rows: dòng sale_target đã nạp ở app, chỉ dùng cho cột Target đầu năm.
+export function SoSanhKeHoachView({ rows, viewBu, isAdmin = false, curMonth = '' }) {
   const [kys, setKys] = useState([]);
   const [kyA, setKyA] = useState('');
   const [kyB, setKyB] = useState(HIEN_TAI);
@@ -196,22 +199,25 @@ export function SoSanhKeHoachView({ viewBu, isAdmin = false, curMonth = '' }) {
     }
   };
 
+  const coTarget = useMemo(() => ghepTargetDauNam(data, rows), [data, rows]);
+
   const loc = useMemo(() => {
     const q = deaccent(search.trim());
     const tu = thangVN();
-    return data.filter(
+    return coTarget.filter(
       (r) =>
         (viewBu === 'test' ? r.bu === 'test' : r.bu !== 'test' && (!viewBu || r.bu === viewBu)) &&
         (!thang || (thang === 'con_lai' ? r.mo >= tu : r.mo === thang)) &&
         (!q || [r.grp, r.cust, r.custId, r.ps].some((v) => deaccent(v || '').includes(q))),
     );
-  }, [data, viewBu, thang, search]);
+  }, [coTarget, viewBu, thang, search]);
 
   const cay = useMemo(() => dungCay(loc, 0, ''), [loc]);
 
   const tong = useMemo(() => {
-    const t = { dtA: 0, dtB: 0, thang: new Map() };
+    const t = { dn: 0, dtA: 0, dtB: 0, thang: new Map() };
     for (const r of loc) {
+      t.dn += r.dn;
       t.dtA += r.dtA;
       t.dtB += r.dtB;
       const x = t.thang.get(r.mo) || { dtA: 0, dtB: 0, khA: 0, khB: 0 };
@@ -227,7 +233,7 @@ export function SoSanhKeHoachView({ viewBu, isAdmin = false, curMonth = '' }) {
   useSummaryScrollbar(boxRef);
   useStickyRows(boxRef); // ghim hàng BU / Miền / PS / KH khi cuộn, như màn Tổng hợp
 
-  const thangCo = useMemo(() => MONTHS.filter((m) => data.some((r) => r.mo === m)), [data]);
+  const thangCo = useMemo(() => MONTHS.filter((m) => coTarget.some((r) => r.mo === m)), [coTarget]);
   const thangCot = useMemo(
     () => thangCo.filter((m) => !thang || (thang === 'con_lai' ? m >= thangVN() : m === thang)),
     [thangCo, thang],
@@ -272,7 +278,7 @@ export function SoSanhKeHoachView({ viewBu, isAdmin = false, curMonth = '' }) {
   const laTH = (m) => !!mocTH && m < mocTH;
   // Tháng TH (xem số A/B) tách 3 cột KH upd · TH · % như màn Tổng hợp.
   const tach = (m) => theoThang && cheDoThang !== 'chenh' && laTH(m);
-  const soCot = 5 + (theoThang ? thangCot.length + 2 * thangCot.filter(tach).length : 0);
+  const soCot = 6 + (theoThang ? thangCot.length + 2 * thangCot.filter(tach).length : 0);
   // Tô màu tháng theo mốc: đã qua (teal) · tháng hiện tại (xanh đậm) · tương lai (xanh nhạt).
   const mocMau = mocTH || curMonth;
   const mauTH = (m) =>
@@ -288,7 +294,7 @@ export function SoSanhKeHoachView({ viewBu, isAdmin = false, curMonth = '' }) {
       mocTH,
     );
 
-  // Các ô số của 1 hàng: Cả năm (A · B · Chênh · %) rồi theo tháng.
+  // Các ô số của 1 hàng: Cả năm (Target đầu năm · A · B · Chênh · %) rồi theo tháng.
   const oSo = (g, sm, dark) => {
     const p = sm ? 'py-1.5 text-[12px]' : dark ? 'py-2.5 text-[12.5px]' : 'py-2 text-[13px]';
     const base = dark ? 'text-white' : sm ? 'text-slate-600' : 'text-slate-700';
@@ -299,6 +305,7 @@ export function SoSanhKeHoachView({ viewBu, isAdmin = false, curMonth = '' }) {
     const tbg = dark ? '' : 'bg-emerald-50/30';
     const ch = g.dtB - g.dtA;
     const o = [
+      <td key="dn" className={`px-3 ${p} text-right tabular-nums font-medium ${dark ? 'text-slate-300' : 'text-slate-500'} ${tbg}`}>{moneyTy3(g.dn)}</td>,
       <td key="a" className={`px-3 ${p} text-right tabular-nums font-medium ${base} ${tbg}`}>{moneyTy3(g.dtA)}</td>,
       <td key="b" className={`px-3 ${p} text-right tabular-nums font-medium ${blue} ${tbg}`}>{moneyTy3(g.dtB)}</td>,
       <td key="c" className={`px-3 ${p} text-right tabular-nums font-semibold ${chMau(ch)} ${tbg}`}>{fmtCh(ch)}</td>,
@@ -392,7 +399,7 @@ export function SoSanhKeHoachView({ viewBu, isAdmin = false, curMonth = '' }) {
           <h2 className="text-lg font-bold text-slate-800">So sánh kế hoạch update giữa các kỳ</h2>
           {kyA && (
             <span className="text-[12px] text-slate-500 tabular-nums">
-              {tenA}: {moneyTy3(tong.dtA)} · {tenB}: {moneyTy3(tong.dtB)} · chênh{' '}
+              Target đầu năm: {moneyTy3(tong.dn)} · {tenA}: {moneyTy3(tong.dtA)} · {tenB}: {moneyTy3(tong.dtB)} · chênh{' '}
               <span className={chCls(tong.dtB - tong.dtA)}>
                 {fmtCh(tong.dtB - tong.dtA)} ({pctChenh(tong.dtA, tong.dtB)})
               </span>
@@ -553,7 +560,7 @@ export function SoSanhKeHoachView({ viewBu, isAdmin = false, curMonth = '' }) {
                   BU / Miền / PS / Khách hàng / Nhóm SP
                 </th>
                 <th
-                  colSpan={4}
+                  colSpan={5}
                   className="px-3 py-1.5 text-center text-[11px] font-bold uppercase tracking-wide text-emerald-800 border-r border-b border-slate-200 bg-emerald-50/60"
                 >
                   Cả năm
@@ -578,6 +585,12 @@ export function SoSanhKeHoachView({ viewBu, isAdmin = false, curMonth = '' }) {
                   ))}
               </tr>
               <tr className="bg-slate-100">
+                <th
+                  className={`${TH_CON} text-slate-500 bg-emerald-50/40`}
+                  title="SL đầu năm × đơn giá hiện tại, không đổi theo kỳ đang chọn"
+                >
+                  Target đầu năm
+                </th>
                 <th className={`${TH_CON} text-slate-500 bg-emerald-50/40`}>{tenA}</th>
                 <th className={`${TH_CON} text-blue-600 bg-emerald-50/40`}>{tenB}</th>
                 <th className={`${TH_CON} text-emerald-700 bg-emerald-50/40`}>Chênh</th>
@@ -635,7 +648,7 @@ export function SoSanhKeHoachView({ viewBu, isAdmin = false, curMonth = '' }) {
         </div>
       </div>
       <p className="text-[11px] text-slate-400 -mt-2">
-        Đơn vị: tỷ / triệu VNĐ. Cả năm = DThu KH update (tháng đã qua lấy thực hiện). Chênh = {tenB} − {tenA}.
+        Đơn vị: tỷ / triệu VNĐ. Target đầu năm = SL đầu năm × đơn giá hiện tại. {tenA}, {tenB} = DThu KH update (tháng đã qua lấy thực hiện). Chênh = {tenB} − {tenA}.
         {theoThang && cheDoThang !== 'chenh' && ' Tháng đã qua: KH upd = SL update × đơn giá, TH = thực hiện, % = TH / KH upd.'}
       </p>
 

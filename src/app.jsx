@@ -3121,7 +3121,7 @@ function AppInner({ initialAuth, onLogin }) {
             xuatQuota={isAdmin ? { onXuat: xuatQuotaThau, busy: quotaXuatBusy } : null}
           />
         ) : tab === 'sosanhkh' && (isAdmin || auth.role === 'manager') ? (
-          <SoSanhKeHoachView viewBu={viewBu} isAdmin={isAdmin} curMonth={curMonth} />
+          <SoSanhKeHoachView rows={rows} viewBu={viewBu} isAdmin={isAdmin} curMonth={curMonth} />
         ) : tab === 'sosanhgia' && (isAdmin || auth.role === 'manager') ? (
           <SoSanhGiaView rows={teamRows} priceOf={priceOf} onUpdatePrice={updatePriceRows} />
         ) : tab === 'diaban' ? (

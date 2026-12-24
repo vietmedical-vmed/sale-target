@@ -409,9 +409,10 @@ export async function exportSoSanhKeHoach(rows, tenA, tenB, theo = 'chenh', mocT
     const k = [r.bu, r.region, r.ps, r.custId, r.grp].join('||');
     let g = nhom.get(k);
     if (!g) {
-      g = { ...r, dtA: 0, dtB: 0, t: new Map(), kh: new Map() };
+      g = { ...r, dn: 0, dtA: 0, dtB: 0, t: new Map(), kh: new Map() };
       nhom.set(k, g);
     }
+    g.dn += r.dn || 0;
     g.dtA += r.dtA;
     g.dtB += r.dtB;
     const v = theo === 'a' ? r.dtA : theo === 'b' ? r.dtB : r.dtB - r.dtA;
@@ -426,7 +427,7 @@ export async function exportSoSanhKeHoach(rows, tenA, tenB, theo = 'chenh', mocT
     (a.grp || '').localeCompare(b.grp || '');
   const H1 = [
     'Năm TC', 'BU', 'Miền', 'PS', 'Mã KH', 'Khách hàng', 'Nhóm SP',
-    `DThu ${tenA}`, `DThu ${tenB}`, 'Chênh', '% chênh',
+    'Target đầu năm', `DThu ${tenA}`, `DThu ${tenB}`, 'Chênh', '% chênh',
     ...thang.flatMap((m) => {
       const ten = `${theo === 'a' ? tenA : theo === 'b' ? tenB : 'Chênh'} ${MONTH_LABELS[MONTHS.indexOf(m)]}`;
       return laTH(m) ? [`${ten} KH upd`, `${ten} TH`] : [ten];
@@ -434,7 +435,7 @@ export async function exportSoSanhKeHoach(rows, tenA, tenB, theo = 'chenh', mocT
   ];
   const aoa1 = [H1].concat(
     [...nhom.values()].sort(sx).map((g) => [
-      g.fy, g.bu, g.region, g.ps, g.custId, g.cust, g.grp, g.dtA, g.dtB, g.dtB - g.dtA,
+      g.fy, g.bu, g.region, g.ps, g.custId, g.cust, g.grp, g.dn, g.dtA, g.dtB, g.dtB - g.dtA,
       g.dtA ? (g.dtB - g.dtA) / Math.abs(g.dtA) : '',
       ...thang.flatMap((m) => {
         const v = g.t.has(m) ? g.t.get(m) : '';
@@ -443,29 +444,31 @@ export async function exportSoSanhKeHoach(rows, tenA, tenB, theo = 'chenh', mocT
     ]),
   );
   const ws1 = XLSX.utils.aoa_to_sheet(aoa1);
-  ws1['!cols'] = [6, 6, 8, 16, 9, 30, 22, 16, 16, 14, 8, ...thang.flatMap((m) => (laTH(m) ? [14, 12] : [12]))].map(
+  ws1['!cols'] = [6, 6, 8, 16, 9, 30, 22, 16, 16, 16, 14, 8, ...thang.flatMap((m) => (laTH(m) ? [14, 12] : [12]))].map(
     (wch) => ({ wch }),
   );
   ws1['!autofilter'] = { ref: `A1:${_ec(aoa1.length - 1, H1.length - 1)}` };
   for (let r = 1; r < aoa1.length; r++) {
-    for (let c = 7; c < H1.length; c++) _fmt(ws1, r, c, c === 10 ? '0.0%' : '#,##0');
+    for (let c = 7; c < H1.length; c++) _fmt(ws1, r, c, c === 11 ? '0.0%' : '#,##0');
   }
 
   const H2 = [
-    'Năm TC', 'Tháng', 'BU', 'Miền', 'PS', 'Mã KH', 'Khách hàng', 'Nhóm SP', `DThu ${tenA}`, `DThu ${tenB}`, 'Chênh',
+    'Năm TC', 'Tháng', 'BU', 'Miền', 'PS', 'Mã KH', 'Khách hàng', 'Nhóm SP', 'Target đầu năm',
+    `DThu ${tenA}`, `DThu ${tenB}`, 'Chênh',
     `KH upd (SL × giá) ${tenA}`, `KH upd (SL × giá) ${tenB}`,
   ];
   const aoa2 = [H2].concat(
     [...rows]
       .sort((a, b) => sx(a, b) || (a.mo || '').localeCompare(b.mo || ''))
       .map((r) => [
-        r.fy, r.mo, r.bu, r.region, r.ps, r.custId, r.cust, r.grp, r.dtA, r.dtB, r.dtB - r.dtA, r.khA || 0, r.khB || 0,
+        r.fy, r.mo, r.bu, r.region, r.ps, r.custId, r.cust, r.grp, r.dn || 0, r.dtA, r.dtB, r.dtB - r.dtA,
+        r.khA || 0, r.khB || 0,
       ]),
   );
   const ws2 = XLSX.utils.aoa_to_sheet(aoa2);
-  ws2['!cols'] = [6, 8, 6, 8, 16, 9, 30, 22, 16, 16, 14, 18, 18].map((wch) => ({ wch }));
+  ws2['!cols'] = [6, 8, 6, 8, 16, 9, 30, 22, 16, 16, 16, 14, 18, 18].map((wch) => ({ wch }));
   ws2['!autofilter'] = { ref: `A1:${_ec(aoa2.length - 1, H2.length - 1)}` };
-  for (let r = 1; r < aoa2.length; r++) for (let c = 8; c <= 12; c++) _fmt(ws2, r, c, '#,##0');
+  for (let r = 1; r < aoa2.length; r++) for (let c = 8; c <= 13; c++) _fmt(ws2, r, c, '#,##0');
 
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws1, 'BU-Miền-PS-KH-Nhóm');
