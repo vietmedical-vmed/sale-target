@@ -19,18 +19,12 @@ const dtRong = () => ({
 export function doanhThuTheoKh(rows) {
   const out = new Map();
   for (const r of rows) {
-    const mi = MONTHS.indexOf(r.mo);
-    if (mi < 0) continue;
+    if (!MONTHS.includes(r.mo)) continue;
     const key = dbCustKey(r.custId, r.custRaw || r.cust);
     if (!key) continue;
     let k = out.get(key);
     if (!k) {
-      k = {
-        ...dtRong(),
-        thThang: MONTHS.map(() => 0),
-        khThang: MONTHS.map(() => 0),
-        nhom: new Map(),
-      };
+      k = { ...dtRong(), nhom: new Map() };
       out.set(key, k);
     }
     const grp = r.grp || '(Không rõ nhóm)';
@@ -54,8 +48,6 @@ export function doanhThuTheoKh(rows) {
       o.target += slDauNam * gia;
       o.duKien += duKien;
     }
-    k.thThang[mi] += th;
-    k.khThang[mi] += kh;
   }
   return out;
 }

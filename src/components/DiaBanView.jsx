@@ -944,7 +944,7 @@ export function DiaBanView({
       }
       {/* ---- Cây địa bàn (trái) + thẻ chi tiết bệnh viện (phải) ---- */}
       <div
-        className="grid gap-3 items-start lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]"
+        className="grid gap-3 items-start lg:grid-cols-[minmax(0,1fr)_minmax(340px,32%)]"
         style={{ '--db-h': caoKhung + 'px' }}
       >
         <div className="flex flex-col lg:h-[var(--db-h)] min-w-0">
@@ -1020,7 +1020,7 @@ export function DiaBanView({
         <aside
           aria-label="Thông tin bệnh viện"
           className={
-            'bg-white rounded-lg border border-slate-200 lg:h-[var(--db-h)] overflow-y-auto min-w-0 ' +
+            'bg-white rounded-lg border border-slate-200 lg:max-h-[var(--db-h)] overflow-y-auto min-w-0 ' +
             // Màn hẹp không đủ chỗ cho 2 cột: thẻ chi tiết thành tấm trượt ở đáy màn hình.
             'max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:z-40 max-lg:max-h-[70vh] max-lg:shadow-2xl' +
             (khChon ? '' : ' max-lg:hidden')

@@ -19,7 +19,6 @@ describe('doanhThuTheoKh', () => {
     expect(k.khYtd).toBe(100);
     expect(k.target).toBe(150);
     expect(k.duKien).toBe(30 + 60 + 50);
-    expect(k.thThang.slice(0, 4)).toEqual([30, 0, 20, 0]);
   });
 
   it('counts out-of-plan rows as actual only and skips other fiscal years', () => {

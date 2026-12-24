@@ -3,7 +3,7 @@ import { Plus, XIcon } from './icons.jsx';
 import { api } from '../api/client.js';
 import { LoaiBvTag } from './LoaiBvTag.jsx';
 import { TRANG_THAI } from './DiaBanCay.jsx';
-import { CURRENT_MONTH, FY_LABEL, MONTHS, MONTH_LABELS } from '../config/constants.js';
+import { FY_LABEL } from '../config/constants.js';
 import { moneyTy3 } from '../lib/format.js';
 
 // Địa chỉ, loại hình… chỉ tải khi mở thẻ, rồi giữ lại cho lần xem sau trong phiên.
@@ -36,7 +36,7 @@ const phanTram = (a, b) => (b > 0 ? Math.round((a / b) * 100) + '%' : '—');
 
 function Dong({ nhan, children }) {
   return (
-    <div className="grid grid-cols-[116px_minmax(0,1fr)] gap-3 py-1.5 text-[13px]">
+    <div className="grid grid-cols-[104px_minmax(0,1fr)] gap-2 py-1 text-[12px]">
       <dt className="text-slate-500">{nhan}</dt>
       <dd className="text-slate-800 break-words">{children}</dd>
     </div>
@@ -45,75 +45,10 @@ function Dong({ nhan, children }) {
 
 function OSo({ nhan, giaTri, phu }) {
   return (
-    <div className="px-3 py-2.5 bg-white">
-      <div className="text-[11.5px] text-slate-500">{nhan}</div>
-      <div className="mt-0.5 text-[17px] font-semibold text-slate-900 tabular-nums">{giaTri}</div>
-      {phu && <div className="text-[11.5px] text-slate-500">{phu}</div>}
-    </div>
-  );
-}
-
-// Thực hiện theo tháng (cột) so với KH update (vạch). Rê chuột hoặc Tab để đọc số.
-function CotThang({ th, kh }) {
-  const [xem, setXem] = useState(-1);
-  const max = Math.max(...th, ...kh, 1);
-  const i = xem >= 0 ? xem : MONTHS.indexOf(CURRENT_MONTH);
-  const cao = (v) => (v > 0 ? Math.max((v / max) * 100, 2) : 0) + '%';
-  return (
-    <div>
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11.5px] text-slate-600 mb-2">
-        <span className="inline-flex items-center gap-1.5">
-          <span className="w-2.5 h-2.5 rounded-sm bg-[#2a78d6]" />
-          Thực hiện
-        </span>
-        <span className="inline-flex items-center gap-1.5">
-          <span className="w-3 h-0.5 bg-slate-700" />
-          KH update
-        </span>
-        {i >= 0 && (
-          <span className="ml-auto tabular-nums text-slate-700" aria-live="polite">
-            <b className="font-semibold">{MONTH_LABELS[i]}</b>: {moneyTy3(th[i])} / {moneyTy3(kh[i])}
-          </span>
-        )}
-      </div>
-      <div className="flex h-24 border-b border-slate-300" onMouseLeave={() => setXem(-1)}>
-        {MONTHS.map((mo, j) => (
-          <div
-            key={mo}
-            tabIndex={0}
-            role="img"
-            aria-label={`${MONTH_LABELS[j]}: thực hiện ${moneyTy3(th[j])}, KH update ${moneyTy3(kh[j])}`}
-            onMouseEnter={() => setXem(j)}
-            onFocus={() => setXem(j)}
-            onBlur={() => setXem(-1)}
-            className={'relative flex-1 outline-none ' + (xem === j ? 'bg-slate-100' : '')}
-          >
-            <div
-              className="absolute bottom-0 inset-x-[22%] rounded-t bg-[#2a78d6]"
-              style={{ height: cao(th[j]) }}
-            />
-            {kh[j] > 0 && (
-              <div
-                className="absolute inset-x-[10%] h-0.5 bg-slate-700"
-                style={{ bottom: `calc(${cao(kh[j])} - 1px)` }}
-              />
-            )}
-          </div>
-        ))}
-      </div>
-      <div className="flex mt-1">
-        {MONTHS.map((mo, j) => (
-          <div
-            key={mo}
-            className={
-              'flex-1 text-center text-[10.5px] ' +
-              (mo === CURRENT_MONTH ? 'font-semibold text-slate-900' : 'text-slate-500')
-            }
-          >
-            {MONTH_LABELS[j]}
-          </div>
-        ))}
-      </div>
+    <div className="px-2.5 py-1.5 bg-white">
+      <div className="text-[11px] text-slate-500">{nhan}</div>
+      <div className="text-[15px] font-semibold text-slate-900 tabular-nums">{giaTri}</div>
+      {phu && <div className="text-[11px] text-slate-500">{phu}</div>}
     </div>
   );
 }
@@ -159,10 +94,10 @@ export function DiaBanChiTiet({ kh, loaiBv, dong, dt, chiNhanh, onDong, onThem }
   const th = 'px-2 py-1.5 text-[11px] font-medium text-slate-500 whitespace-nowrap';
   return (
     <div>
-      <div className="sticky top-0 z-10 bg-white flex items-start gap-2 px-4 py-3 border-b border-slate-200">
+      <div className="sticky top-0 z-10 bg-white flex items-start gap-2 px-3 py-2 border-b border-slate-200">
         <div className="min-w-0 flex-1">
-          <h3 className="text-[15px] font-semibold text-slate-900 leading-snug">{kh.ten}</h3>
-          <div className="mt-1 flex items-center gap-2">
+          <h3 className="text-[14px] font-semibold text-slate-900 leading-snug">{kh.ten}</h3>
+          <div className="mt-0.5 flex items-center gap-2">
             <span className="font-mono text-[12px] text-slate-600">{kh.custId || 'Chưa có mã'}</span>
             <LoaiBvTag loaiBv={loaiBv} />
           </div>
@@ -177,7 +112,7 @@ export function DiaBanChiTiet({ kh, loaiBv, dong, dt, chiNhanh, onDong, onThem }
         </button>
       </div>
 
-      <dl className="px-4 py-2 divide-y divide-slate-100">
+      <dl className="px-3 py-1 divide-y divide-slate-100">
         <Dong nhan="Mã bệnh viện">
           <span className="font-mono">{kh.custId || 'Chưa có'}</span>
         </Dong>
@@ -205,9 +140,9 @@ export function DiaBanChiTiet({ kh, loaiBv, dong, dt, chiNhanh, onDong, onThem }
         )}
       </dl>
 
-      <div className="px-4 pt-2 pb-4">
-        <h4 className="text-[13px] font-semibold text-slate-800 mb-2">Doanh thu {FY_LABEL}</h4>
-        <div className="grid grid-cols-2 gap-px bg-slate-200 border border-slate-200 rounded-md overflow-hidden mb-4">
+      <div className="px-3 pt-1 pb-3">
+        <h4 className="text-[12.5px] font-semibold text-slate-800 mb-1.5">Doanh thu {FY_LABEL}</h4>
+        <div className="grid grid-cols-2 gap-px bg-slate-200 border border-slate-200 rounded-md overflow-hidden">
           <OSo
             nhan="Thực hiện YTD"
             giaTri={moneyTy3(t.thYtd)}
@@ -221,18 +156,16 @@ export function DiaBanChiTiet({ kh, loaiBv, dong, dt, chiNhanh, onDong, onThem }
           />
           <OSo nhan="Target đầu năm" giaTri={moneyTy3(t.target)} />
         </div>
-        {dt ? (
-          <CotThang th={dt.thThang} kh={dt.khThang} />
-        ) : (
-          <p className="text-[12.5px] text-slate-500">
+        {!dt && (
+          <p className="mt-1.5 text-[12px] text-slate-500">
             Bệnh viện này chưa có kế hoạch hay doanh thu trong {FY_LABEL}.
           </p>
         )}
       </div>
 
-      <div className="px-4 pb-4">
-        <div className="flex items-center mb-1.5">
-          <h4 className="text-[13px] font-semibold text-slate-800">
+      <div className="px-3 pb-3">
+        <div className="flex items-center mb-1">
+          <h4 className="text-[12.5px] font-semibold text-slate-800">
             Nhóm sản phẩm kinh doanh ({nhom.length})
           </h4>
           {onThem && (
