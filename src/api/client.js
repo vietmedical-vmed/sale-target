@@ -18,6 +18,7 @@ const READ_ACTIONS = new Set([
   'ping',
   'getCatalog',
   'getCustomers',
+  'getThongTinKh',
   'getPs',
   'getChotKy',
   'soSanhChot',

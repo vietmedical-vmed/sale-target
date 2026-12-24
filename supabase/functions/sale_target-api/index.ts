@@ -331,6 +331,18 @@ Deno.serve(async (req) => {
       return json({ ok: true, customers });
     }
 
+    // Phần thông tin KH chỉ thẻ chi tiết ở màn Địa bàn cần (địa chỉ dài, không nhét vào getCustomers).
+    if (action === "getThongTinKh") {
+      const custId = String(payload.custId || "").trim();
+      if (!custId) return json({ ok: false, error: "thieu_du_lieu" }, 400);
+      const { data, error } = await db.schema("shared").from("dm_khach_hang")
+        .select("address, type_lvl1, area").eq("customer_id", custId).limit(1);
+      if (error) throw new Error(error.message);
+      const k = (data || [])[0];
+      const chu = (v: unknown) => String(v ?? "").trim();
+      return json({ ok: true, kh: k ? { diaChi: chu(k.address), loaiKh: chu(k.type_lvl1), mien: chu(k.area) } : {} });
+    }
+
     if (action === "getPs") {
       const { data, error } = await db.schema("shared").from("dm_ps")
         .select("ps, ten_ps, bu, bu_code, area, team, trang_thai")

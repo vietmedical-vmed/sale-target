@@ -1,60 +1,24 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { Check, Loader2, Plus, RefreshCw, Search, Settings, Trash2, XIcon } from './icons.jsx';
-import { CURRENT_MONTH, MONTHS, MONTH_LABELS } from '../config/constants.js';
+import { CURRENT_MONTH, FY_LABEL, MONTHS, MONTH_LABELS } from '../config/constants.js';
 import { fmtInt } from '../lib/format.js';
-import { custLabel, deaccent, fmtCust, inSel } from '../lib/text.js';
+import { custLabel, deaccent, inSel } from '../lib/text.js';
+import { dbCustKey, doanhThuTheoKh, dungCay } from '../lib/diaBan.js';
 import { api } from '../api/client.js';
 import { CustomerPicker } from './CustomerPicker.jsx';
-import { Modal } from './Modal.jsx';
+import { DiaBanCay } from './DiaBanCay.jsx';
+import { DiaBanChiTiet } from './DiaBanChiTiet.jsx';
 import { HoaDonLoaiTruButton } from './HoaDonLoaiTru.jsx';
 import { KhTruSoButton } from './KhTruSo.jsx';
 
-// ============ CẤU HÌNH ĐỊA BÀN (Khách hàng × Ngành hàng → PS, có thời gian hiệu lực) ============
-// dm_dia_ban khai báo ai phụ trách ngành hàng nào của khách hàng nào, VÀ TỪ THÁNG
-// NÀO ĐẾN THÁNG NÀO. Đổi người phụ trách giữa năm KHÔNG sửa bản cũ mà "Chuyển PS":
-// đóng bản cũ ở tháng liền trước + mở bản mới → tháng cũ vĩnh viễn thuộc PS cũ, dù
-// sau đó cấu hình đổi bao nhiêu lần.
-//
-// Kế hoạch KHÔNG tự đổi theo khai báo: phải bấm "Áp dụng", và mỗi bản chỉ ghi vào
-// các tháng nó phủ nên bản mới không bao giờ ghi đè tháng đã qua (khoá khớp actual
-// tháng|PS|maKH|bộVT|SP của quá khứ được giữ nguyên).
-//
-// Ràng buộc: tổ hợp (KH × ngành hàng) ĐÃ khai báo thì MỌI tháng đang có dòng kế
-// hoạch phải được một bản nào đó phủ. Thiếu tháng = "khoảng trống" → backend chặn
-// lưu; màn hình cảnh báo ngay tại chỗ để không phải thử rồi mới biết.
-const MAX_DIA_BAN_ROWS = 500; // bảng phẳng (không gập nhóm như màn chi tiết) → phải có trần
-const MO_ALL = 'all'; // giá trị ô "Xem theo tháng" = xem cả lịch sử
+// ============ CẤU HÌNH ĐỊA BÀN (Khách hàng × Ngành hàng → PS) ============
+// dm_dia_ban khai báo ai phụ trách ngành hàng nào của khách hàng nào, áp cho cả năm.
+// Lưu khai báo là backend ghi luôn PS vào kế hoạch (trừ tổ hợp chồng lấn nhiều PS).
+// Bên trái: cây Miền → bệnh viện → nhóm SP. Bên phải: thẻ chi tiết bệnh viện đang chọn.
+const MAX_KHAI_BAO = 500; // trần số dòng của một lần khai báo hàng loạt
+const TU_MO_TOI_DA = 30; // tìm / lọc ra không quá ngần này bệnh viện thì mở sẵn nhóm SP
 
-// Khoá đối chiếu khách hàng giữa dm_dia_ban và sale_target: ưu tiên mã KH, rỗng
-// thì rơi về tên GỐC trong DB (cust đã fmtCust không dùng được để so khớp).
-// Phải khớp đúng cột sinh cust_key của dm_dia_ban.
-export const dbCustKey = (custId, cust) =>
-  String(custId || '').trim() || String(cust || '').trim();
-// '2026-07' -> 'T7/26'
-const fmtMo = (mo) => {
-  if (!mo) return '';
-  const p = String(mo).split('-');
-  return p.length < 2 ? String(mo) : 'T' + Number(p[1]) + '/' + p[0].slice(2);
-};
-const fmtHieuLuc = (tu, den) =>
-  (tu ? fmtMo(tu) : fmtMo(MONTHS[0])) + ' → ' + (den ? fmtMo(den) : 'nay');
-// Bản khai báo có phủ tháng mo không (tu rỗng = từ đầu năm, den rỗng = còn hiệu lực)
-const phuThang = (v, mo) =>
-  (!v.tuThang || v.tuThang <= mo) && (!v.denThang || v.denThang >= mo);
-// Tháng đang có kế hoạch mà không bản nào phủ. versions rỗng = chưa khai báo gì →
-// KHÔNG tính là khoảng trống (đó là mục "chưa khai báo", backend cũng bỏ qua).
-export const khoangTrong = (planMonths, versions) => {
-  if (
-    !planMonths ||
-    planMonths.size === 0 ||
-    !versions ||
-    versions.length === 0
-  )
-    return [];
-  return MONTHS.filter(
-    (mo) => planMonths.has(mo) && !versions.some((v) => phuThang(v, mo)),
-  );
-};
+export { dbCustKey };
 
 // Dịch lỗi backend địa bàn sang câu cho người cấu hình. Loại có CHI TIẾT (thiếu
 // tháng nào, tháng nào không hợp lệ) được backend trả nguyên văn kèm dữ liệu cụ thể
@@ -89,6 +53,8 @@ export const diaBanErrMsg = (m) => {
 // gán lệch miền cho cùng một PS. Backend cũng tự suy lại khi lưu, không tin client.
 export function DiaBanView({
   rows,
+  // rows + dòng thực hiện ngoài kế hoạch, để doanh thu khớp 2 màn tổng hợp.
+  rowsDoanhThu,
   diaBan,
   customers,
   psOptions,
@@ -136,14 +102,14 @@ export function DiaBanView({
         : diaBan,
     [diaBan, viewBu],
   );
-  // Từ 2026-08-07: bỏ chia theo tháng. Cấu hình áp cho cả năm, save = auto apply.
-  // Các state theo tháng (viewMo/move) đã gỡ; nRow không còn tu_thang (backend
-  // tự set '2026-04' khi insert).
   const [edits, setEdits] = useState({}); // { id: ps } — PS đã đổi, chưa lưu
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState(''); // '' | 'ok' | 'diff' | 'noplan' | 'missing'
-  const [sortCol, setSortCol] = useState('cust'); // 'cust' | 'grp' | 'ps' | 'mien' | 'status'
-  const [sortDir, setSortDir] = useState(1); // 1 asc, -1 desc
+  const [sapXep, setSapXep] = useState('ten'); // 'ten' | 'dt'
+  const [chon, setChon] = useState(''); // khoá bệnh viện đang xem ở thẻ chi tiết
+  const [mienDong, setMienDong] = useState(() => new Set()); // miền đang thu gọn
+  const [moKh, setMoKh] = useState(() => new Map()); // key → đóng/mở do người dùng bấm
+  const [moTatCa, setMoTatCa] = useState(false);
   // Modal "Thêm địa bàn" — cho thêm NHIỀU dòng trong 1 lượt lưu. Nút "+ Thêm dòng"
   // thêm ô mới; Xác nhận gửi toàn bộ danh sách vào onSave (backend auto-apply cả
   // năm cho tất cả tổ hợp không chồng lấn).
@@ -152,21 +118,25 @@ export function DiaBanView({
   const psMacDinh = psOptions.length === 1 ? psOptions[0] : '';
   const emptyAddRow = { custKey: '', grp: '', ps: psMacDinh };
   const [addRows, setAddRows] = useState([emptyAddRow]);
-  // Ref để scroll dòng khai báo cần chú ý (prefill purpose='chuyen') vào tầm nhìn.
-  const highlightRef = useRef(null);
+  const cayRef = useRef(null);
+  const canCuon = useRef(''); // bệnh viện cần cuộn tới sau lần render kế tiếp
+  const xemBenhVien = (key) => {
+    setChon(key);
+    setMoKh((prev) => new Map(prev).set(key, true));
+  };
 
   // Prefill từ modal OOP:
   //  purpose='add'    → mở modal Thêm địa bàn với 1 dòng điền sẵn (KH + grp).
-  //  purpose='chuyen' → tìm KH đó trong bảng, mở nhóm KH đó, scroll + highlight.
+  //  purpose='chuyen' → lọc cây còn KH đó, chọn + mở KH và cuộn tới.
   useEffect(() => {
     if (!prefill) return;
     if (prefill.purpose === 'chuyen') {
+      const key = dbCustKey(prefill.custId, prefill.cust);
       setSearch(prefill.custId || '');
-      setTimeout(() => {
-        const el = highlightRef.current;
-        if (el && el.scrollIntoView)
-          el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      }, 100);
+      setStatusFilter('');
+      setMienDong(new Set());
+      xemBenhVien(key);
+      canCuon.current = key;
     } else {
       // 'add' hoặc mặc định — mở modal Thêm địa bàn với 1 dòng điền sẵn
       setAddRows([
@@ -253,167 +223,153 @@ export function DiaBanView({
     );
   }, [planIdx, cfgByPair]);
 
-  // Danh sách hiển thị: mọi bản khai báo qua bộ lọc chung + ô tìm kiếm, kèm
-  // trạng thái đối chiếu kế hoạch. Bỏ chia theo tháng: đối chiếu trên TOÀN BỘ
-  // tháng của tổ hợp (không giới hạn theo tu_thang/den_thang của bản).
-  const list = useMemo(() => {
-    const q = deaccent(search.trim());
-    const out = [];
-    for (const d of filteredDiaBan) {
+  // Mọi khai báo kèm trạng thái đối chiếu kế hoạch cả năm, cộng dòng ảo cho tổ hợp có
+  // kế hoạch mà chưa khai báo. CHƯA lọc: thẻ chi tiết cần đủ nhóm SP của bệnh viện.
+  const tatCa = useMemo(() => {
+    const mienCua = (ps, mac) => mienByPs.get(ps) || mac || '';
+    const out = filteredDiaBan.map((d) => {
       const ps = edits[d.id] || d.ps;
-      const mien = mienByPs.get(ps) || d.mien || '';
-      if (!inSel(regionFilter, mien)) continue;
-      if (!inSel(psFilter, ps)) continue;
-      if (!inSel(groupFilter, d.grp)) continue;
-      if (!inSel(custFilter, custLabel(d.custId, d.cust))) continue;
-      if (
-        q &&
-        !(
-          deaccent(d.cust).includes(q) ||
-          deaccent(custLabel(d.custId, d.cust)).includes(q) ||
-          deaccent(d.custId).includes(q) ||
-          deaccent(ps).includes(q) ||
-          deaccent(d.grp).includes(q)
-        )
-      )
-        continue;
       const plan = planIdx.get(dbCustKey(d.custId, d.cust) + '||' + d.grp);
       let status = 'noplan',
         planPs = [];
       if (plan) {
         const inAll = new Set();
         plan.psByMonth.forEach((s) => s.forEach((p) => inAll.add(p)));
-        if (inAll.size === 0) status = 'noplan';
-        else if (inAll.size === 1 && inAll.has(ps)) status = 'ok';
-        else {
+        if (inAll.size === 1 && inAll.has(ps)) status = 'ok';
+        else if (inAll.size > 0) {
           status = 'diff';
           planPs = Array.from(inAll).filter((p) => p !== ps);
-          if (!planPs.length) planPs = Array.from(inAll);
         }
       }
-      out.push({ ...d, ps, mien, status, planPs });
-    }
-    return out;
-  }, [
-    filteredDiaBan,
-    edits,
-    mienByPs,
-    planIdx,
-    search,
-    psFilter,
-    regionFilter,
-    groupFilter,
-    custFilter,
-  ]);
-
-  // Flat rows: list + missing (as virtual rows with status 'missing')
-  const missingRows = useMemo(
-    () =>
-      missing.map((m, i) => ({
+      return {
+        ...d,
+        ps,
+        mien: mienCua(ps, d.mien),
+        mienCay: mienCua(d.ps, d.mien),
+        ten: custLabel(d.custId, d.cust),
+        status,
+        planPs,
+      };
+    });
+    missing.forEach((m, i) => {
+      const mien = mienCua(m.ps, '');
+      out.push({
+        ...m,
         id: 'miss_' + i,
-        custId: m.custId,
-        cust: m.cust,
-        grp: m.grp,
-        ps: m.ps,
-        mien: (mienByPs && mienByPs.get(m.ps)) || '',
+        mien,
+        mienCay: mien,
+        ten: custLabel(m.custId, m.cust),
         status: 'missing',
         planPs: [],
         virtual: true,
-      })),
-    [missing, mienByPs],
-  );
+      });
+    });
+    return out;
+  }, [filteredDiaBan, edits, mienByPs, planIdx, missing, customers]);
 
-  const allRows = useMemo(() => [...list, ...missingRows], [list, missingRows]);
+  // Qua bộ lọc chung + ô tìm kiếm.
+  const list = useMemo(() => {
+    const q = deaccent(search.trim());
+    return tatCa.filter(
+      (d) =>
+        inSel(regionFilter, d.mien) &&
+        inSel(psFilter, d.ps) &&
+        inSel(groupFilter, d.grp) &&
+        inSel(custFilter, d.ten) &&
+        (!q ||
+          [d.cust, d.ten, d.custId, d.ps, d.grp].some((v) =>
+            deaccent(v).includes(q),
+          )),
+    );
+  }, [tatCa, search, psFilter, regionFilter, groupFilter, custFilter]);
+
+  const dem = useMemo(() => {
+    const c = { ok: 0, diff: 0, noplan: 0, missing: 0 };
+    list.forEach((d) => c[d.status]++);
+    return c;
+  }, [list]);
   const diffRows = useMemo(
     () => list.filter((d) => d.status === 'diff'),
     [list],
   );
+  const missingRows = useMemo(
+    () => list.filter((d) => d.status === 'missing'),
+    [list],
+  );
 
-  // Stats
-  const statOk = useMemo(() => allRows.filter((d) => d.status === 'ok').length, [allRows]);
-  const statDiff = diffRows.length;
-  const statNoPlan = useMemo(() => allRows.filter((d) => d.status === 'noplan').length, [allRows]);
-  const statMissing = missingRows.length;
+  // Doanh thu FY hiện tại theo bệnh viện. curMonth trong deps: YTD phụ thuộc tháng hiện tại.
+  const dtTheoKh = useMemo(
+    () => doanhThuTheoKh(rowsDoanhThu || rows),
+    [rowsDoanhThu, rows, curMonth],
+  );
+  const cay = useMemo(
+    () =>
+      dungCay(statusFilter ? list.filter((d) => d.status === statusFilter) : list, {
+        sapXep,
+        dtCua: (key) => dtTheoKh.get(key)?.thYtd || 0,
+      }),
+    [list, statusFilter, sapXep, dtTheoKh],
+  );
+  const soKh = new Set(cay.flatMap((m) => m.kh.map((k) => k.key))).size;
+  const tuMo =
+    moTatCa || ((!!search.trim() || !!statusFilter) && soKh <= TU_MO_TOI_DA);
+  const dangMo = (key) => moKh.get(key) ?? tuMo;
 
-  // Filter + sort
-  const sortedRows = useMemo(() => {
-    let rows = statusFilter
-      ? allRows.filter((d) => d.status === statusFilter)
-      : allRows;
-    const cmp = (a, b) => {
-      let va, vb;
-      if (sortCol === 'cust') {
-        va = custLabel(a.custId, a.cust);
-        vb = custLabel(b.custId, b.cust);
-      } else if (sortCol === 'grp') {
-        va = a.grp; vb = b.grp;
-      } else if (sortCol === 'ps') {
-        va = a.ps; vb = b.ps;
-      } else if (sortCol === 'mien') {
-        va = a.mien || ''; vb = b.mien || '';
-      } else {
-        va = a.status; vb = b.status;
-      }
-      return (va || '').localeCompare(vb || '', 'vi') * sortDir;
+  // Cây và thẻ chi tiết cao bằng phần màn hình còn lại dưới header, mỗi bên tự cuộn.
+  const [caoKhung, setCaoKhung] = useState(0);
+  useLayoutEffect(() => {
+    const head = document.querySelector('header.sticky');
+    const do_ = () =>
+      setCaoKhung(
+        Math.max(420, window.innerHeight - (head ? head.offsetHeight : 0) - 40),
+      );
+    do_();
+    const ro =
+      head && typeof ResizeObserver === 'function' ? new ResizeObserver(do_) : null;
+    if (ro) ro.observe(head);
+    window.addEventListener('resize', do_);
+    return () => {
+      if (ro) ro.disconnect();
+      window.removeEventListener('resize', do_);
     };
-    return rows.slice().sort(cmp);
-  }, [allRows, statusFilter, sortCol, sortDir]);
+  }, []);
+  useEffect(() => {
+    if (!canCuon.current || !cayRef.current) return;
+    const el = Array.from(cayRef.current.querySelectorAll('[data-kh]')).find(
+      (e) => e.dataset.kh === canCuon.current,
+    );
+    if (!el) return;
+    canCuon.current = '';
+    el.scrollIntoView({ block: 'center' });
+  });
 
-  const shownRows = Math.min(sortedRows.length, MAX_DIA_BAN_ROWS);
-  const displayRows = sortedRows.slice(0, MAX_DIA_BAN_ROWS);
-
-  const toggleSort = (col) => {
-    if (sortCol === col) setSortDir((d) => -d);
-    else { setSortCol(col); setSortDir(1); }
-  };
-  const sortIcon = (col) =>
-    sortCol === col ? (sortDir === 1 ? ' ▲' : ' ▼') : '';
-
-  // Bỏ khoảng trống + diffIds: cấu hình tự apply cả năm sau save, không còn khái
-  // niệm "thiếu tháng" hay "áp dụng thủ công".
-  // Đếm tổ hợp chồng lấn (>1 PS distinct trong cùng bu × cust_key × nhóm) để
-  // hiện nút "Dọn chồng lấn". Tính trên TOÀN BỘ diaBan (không phụ thuộc filter).
-  const overlapCount = useMemo(() => {
+  // Tổ hợp chồng lấn (>1 PS cùng bu × KH × nhóm), tính trên toàn bộ khai báo của team
+  // đang xem, không theo bộ lọc.
+  const khoaTo = (d) => d.bu + '|' + dbCustKey(d.custId, d.cust) + '|' + d.grp;
+  const chongLan = useMemo(() => {
     const m = new Map();
     filteredDiaBan.forEach((d) => {
       if (d.active === false) return;
-      const k = d.bu + '|' + dbCustKey(d.custId, d.cust) + '|' + d.grp;
+      const k = khoaTo(d);
       if (!m.has(k)) m.set(k, new Set());
       m.get(k).add(d.ps);
     });
-    let n = 0;
-    m.forEach((s) => {
-      if (s.size > 1) n++;
-    });
-    return n;
+    return new Set([...m].filter(([, s]) => s.size > 1).map(([k]) => k));
   }, [filteredDiaBan]);
+  const overlapCount = chongLan.size;
   const editCount = Object.keys(edits).length;
-  const custCount = new Set(list.map((d) => dbCustKey(d.custId, d.cust))).size;
-  const psLaList = useMemo(
-    () =>
-      Array.from(
-        new Set(list.filter((d) => psLa(d.ps)).map((d) => d.ps)),
-      ).sort(),
-    [list, psKnown],
-  );
-
-  // Chỉ PS là sửa được tại chỗ (sửa sai cho CẢ khoảng hiệu lực của bản đó); đổi
-  // người phụ trách giữa năm phải dùng "Chuyển PS". Miền đi theo PS.
-  const setEdit = (d, ps) =>
-    setEdits((prev) => {
-      if (ps === d.ps) {
-        // về đúng giá trị gốc → bỏ khỏi danh sách chưa lưu
-        const o = { ...prev };
-        delete o[d.id];
-        return o;
-      }
-      return { ...prev, [d.id]: ps };
-    });
-
   const byId = useMemo(
     () => new Map(filteredDiaBan.map((d) => [d.id, d])),
     [filteredDiaBan],
   );
+  // Chỉ PS là sửa được tại chỗ; Miền đi theo PS. Chọn lại đúng PS gốc = bỏ sửa.
+  const setEdit = (id, ps) =>
+    setEdits((prev) => {
+      const o = { ...prev };
+      if (ps === byId.get(id)?.ps) delete o[id];
+      else o[id] = ps;
+      return o;
+    });
   const saveEdits = async () => {
     // KHÔNG gửi mien (backend suy theo PS) và KHÔNG gửi khoảng hiệu lực (giữ nguyên).
     const payload = Object.entries(edits)
@@ -438,6 +394,31 @@ export function DiaBanView({
     customers.forEach((c) => m.set(c.custId || c.cust, c));
     return m;
   }, [customers]);
+  // Bệnh viện đang xem ở thẻ chi tiết: mọi khai báo của KH, không theo bộ lọc.
+  const dongChon = useMemo(
+    () => (chon ? tatCa.filter((d) => dbCustKey(d.custId, d.cust) === chon) : []),
+    [tatCa, chon],
+  );
+  const khChon = useMemo(() => {
+    const d = dongChon[0];
+    if (!d) return null;
+    const mien = Array.from(new Set(dongChon.map((x) => x.mienCay).filter(Boolean)));
+    return {
+      custId: d.custId,
+      cust: custById.get(d.custId)?.cust || d.cust,
+      ten: d.ten,
+      mien: mien.join(', '),
+    };
+  }, [dongChon, custById]);
+  const chiNhanhChon = useMemo(
+    () =>
+      khChon && khChon.custId
+        ? customers
+            .filter((c) => c.truSo === khChon.custId)
+            .map((c) => ({ custId: c.custId, ten: custLabel(c.custId, c.cust) }))
+        : [],
+    [customers, khChon],
+  );
   const setAddRowAt = (i, patch) =>
     setAddRows((prev) =>
       prev.map((r, idx) => (idx === i ? { ...r, ...patch } : r)),
@@ -448,8 +429,8 @@ export function DiaBanView({
     );
   const appendAddRow = () => setAddRows((prev) => prev.concat([emptyAddRow]));
   const readyRows = addRows.filter((r) => r.custKey && r.grp && r.ps);
-  const openAdd = () => {
-    setAddRows([emptyAddRow]);
+  const openAdd = (custKey = '') => {
+    setAddRows([{ ...emptyAddRow, custKey }]);
     setAddOpen(true);
   };
   const closeAdd = () => {
@@ -475,7 +456,7 @@ export function DiaBanView({
   const declareMissing = async () => {
     // Khai báo đúng những gì kế hoạch đang có → không sinh thay đổi nào cho
     // sale_target (backend tự apply nhưng nội dung y hệt).
-    const batch = missing.slice(0, MAX_DIA_BAN_ROWS).map((m) => ({
+    const batch = missingRows.slice(0, MAX_KHAI_BAO).map((m) => ({
       custId: m.custId,
       cust: m.cust,
       grp: m.grp,
@@ -525,17 +506,6 @@ export function DiaBanView({
     'block text-[10.5px] uppercase tracking-wide text-slate-500 font-medium mb-1';
   const sel =
     'w-full px-2.5 py-2 text-[13px] border border-slate-200 rounded-md bg-white outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100 disabled:bg-slate-50';
-  const cellSel =
-    'w-full px-1.5 py-1 text-[12px] border rounded bg-white outline-none focus:border-emerald-500';
-  const th =
-    'px-2 py-2 text-[10.5px] uppercase tracking-wide text-slate-500 font-semibold whitespace-nowrap';
-  const td = 'px-2 py-1.5 text-[12px] border-t border-slate-100';
-  const STATUS_CFG = {
-    ok: { dot: 'bg-emerald-500', label: 'Khớp', cls: 'text-emerald-700' },
-    diff: { dot: 'bg-amber-500', label: 'Lệch', cls: 'text-amber-700' },
-    noplan: { dot: 'bg-slate-300', label: 'Chưa có KH', cls: 'text-slate-500' },
-    missing: { dot: 'bg-red-400', label: 'Thiếu khai báo', cls: 'text-red-600' },
-  };
 
   // Đăng ký toolbar buttons lên thanh lọc chung của App.
   useEffect(() => {
@@ -553,7 +523,7 @@ export function DiaBanView({
             className="flex items-center gap-1.5 px-3 py-1.5 text-[13px] font-semibold bg-amber-500 hover:bg-amber-600 text-white rounded-md disabled:opacity-50"
           >
             <RefreshCw size={14} />
-            Dọn {overlapCount}chồng lấn
+            Dọn {overlapCount} chồng lấn
           </button>
         )}
         {canEdit && diffRows.length > 0 && (
@@ -569,7 +539,7 @@ export function DiaBanView({
         )}
         {canAdd && (
           <button
-            onClick={openAdd}
+            onClick={() => openAdd()}
             disabled={busy}
             title="Mở popup Thêm địa bàn"
             className="flex items-center gap-1.5 px-3 py-1.5 text-[13px] font-semibold bg-emerald-600 hover:bg-emerald-700 text-white rounded-md disabled:opacity-50"
@@ -586,7 +556,7 @@ export function DiaBanView({
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Tìm KH, mã KH, PS, ngành hàng…"
+            placeholder="Tìm bệnh viện, mã, PS, nhóm SP…"
             className="pl-8 pr-3 py-1.5 text-[13px] border border-slate-200 rounded-md w-64 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
           />
         </div>
@@ -622,10 +592,16 @@ export function DiaBanView({
     canEdit,
     canAdd,
     overlapCount,
-    diffRows.length,
+    diffRows,
     busy,
     search,
-    editCount,
+    // Cả edits chứ không chỉ số lượng: đổi PS lần 2 trên cùng dòng giữ nguyên số
+    // lượng, nút Lưu sẽ gửi PS cũ.
+    edits,
+    byId,
+    onSave,
+    onDopChongLan,
+    psMacDinh,
   ]);
 
   const [savingMonth, setSavingMonth] = useState(false);
@@ -782,19 +758,19 @@ export function DiaBanView({
       {/* ---- Stat cards ---- */}
       <div className="grid grid-cols-2 md:grid-cols-5 gap-2 mb-3">
         {[
-          { key: '', label: 'Tổng', count: allRows.length,
+          { key: '', label: 'Tổng', count: list.length,
             active: 'border-slate-400 bg-slate-50 ring-2 ring-slate-200',
             num: 'text-slate-600' },
-          { key: 'ok', label: 'Khớp KH', count: statOk,
+          { key: 'ok', label: 'Khớp KH', count: dem.ok,
             active: 'border-emerald-400 bg-emerald-50 ring-2 ring-emerald-200',
             num: 'text-emerald-600' },
-          { key: 'diff', label: 'Lệch KH', count: statDiff,
+          { key: 'diff', label: 'Lệch KH', count: dem.diff,
             active: 'border-amber-400 bg-amber-50 ring-2 ring-amber-200',
             num: 'text-amber-600' },
-          { key: 'noplan', label: 'Chưa có KH', count: statNoPlan,
+          { key: 'noplan', label: 'Chưa có KH', count: dem.noplan,
             active: 'border-slate-400 bg-slate-50 ring-2 ring-slate-200',
             num: 'text-slate-500' },
-          { key: 'missing', label: 'Thiếu khai báo', count: statMissing,
+          { key: 'missing', label: 'Thiếu khai báo', count: dem.missing,
             active: 'border-red-400 bg-red-50 ring-2 ring-red-200',
             num: 'text-red-600' },
         ].map((s) => (
@@ -814,7 +790,7 @@ export function DiaBanView({
           </button>
         ))}
       </div>
-      {canEdit && statMissing > 0 && statusFilter === 'missing' && (
+      {canEdit && dem.missing > 0 && statusFilter === 'missing' && (
         <div className="mb-3 flex items-center gap-2 px-1">
           <button
             onClick={declareMissing}
@@ -822,7 +798,7 @@ export function DiaBanView({
             className="flex items-center gap-1.5 px-3 py-1.5 text-[13px] font-medium border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 rounded-md disabled:opacity-50"
           >
             <Plus size={14} />
-            Khai báo {Math.min(statMissing, MAX_DIA_BAN_ROWS)} địa bàn theo kế hoạch
+            Khai báo {Math.min(dem.missing, MAX_KHAI_BAO)} địa bàn theo kế hoạch
           </button>
         </div>
       )}
@@ -843,7 +819,7 @@ export function DiaBanView({
                   Thêm địa bàn
                 </div>
                 <span className="text-[11.5px] text-slate-500">
-                  {addRows.length}dòng · sẽ áp cả năm sau khi lưu
+                  {addRows.length} dòng · sẽ áp cả năm sau khi lưu
                 </span>
                 <div className="flex-1" />
                 <button
@@ -937,7 +913,7 @@ export function DiaBanView({
               </div>
               <div className="px-4 py-3 border-t border-slate-100 flex items-center gap-3">
                 <span className="text-[11.5px] text-slate-500">
-                  {readyRows.length}/ {addRows.length}dòng đầy đủ (KH · Ngành
+                  {readyRows.length}/{addRows.length} dòng đầy đủ (KH · Ngành
                   hàng · PS)
                   {!canEdit &&
                     ' · chỉ thêm được KH × ngành hàng chưa có PS khác phụ trách'}
@@ -959,194 +935,108 @@ export function DiaBanView({
                   ) : (
                     <Check size={14} />
                   )}
-                  Lưu {readyRows.length}địa bàn & áp dụng
+                  Lưu {readyRows.length} địa bàn & áp dụng
                 </button>
               </div>
             </div>
           </div>
         )
       }
-      {/* ---- Flat data table ---- */}
-      {displayRows.length === 0 ? (
-        <div className="bg-white rounded-lg border border-slate-200 px-4 py-12 text-center text-slate-400 text-sm">
-          {allRows.length === 0
-            ? 'Chưa có địa bàn nào được khai báo'
-            : 'Không có địa bàn nào khớp bộ lọc'}
-        </div>
-      ) : (
-        <div className="bg-white rounded-lg border border-slate-200 overflow-hidden">
-          <div className="overflow-auto">
-            <table className="w-full">
-              <thead className="bg-slate-50 sticky top-0 z-10">
-                <tr>
-                  <th className={th + ' cursor-pointer select-none'} onClick={() => toggleSort('cust')}>
-                    Khách hàng{sortIcon('cust')}
-                  </th>
-                  <th className={th + ' cursor-pointer select-none'} onClick={() => toggleSort('grp')}>
-                    Ngành hàng{sortIcon('grp')}
-                  </th>
-                  <th className={th + ' cursor-pointer select-none'} onClick={() => toggleSort('ps')}>
-                    PS phụ trách{sortIcon('ps')}
-                  </th>
-                  <th className={th + ' cursor-pointer select-none'} onClick={() => toggleSort('mien')}>
-                    Miền{sortIcon('mien')}
-                  </th>
-                  <th className={th + ' cursor-pointer select-none'} onClick={() => toggleSort('status')}>
-                    Trạng thái{sortIcon('status')}
-                  </th>
-                  {canEdit && <th className={th} />}
-                </tr>
-              </thead>
-              <tbody>
-                {displayRows.map((d) => {
-                  const dirty = !d.virtual && !!edits[d.id];
-                  const st = STATUS_CFG[d.status] || STATUS_CFG.noplan;
-                  const isMissing = d.virtual;
-                  const focused =
-                    prefill &&
-                    prefill.purpose === 'chuyen' &&
-                    dbCustKey(d.custId, d.cust) ===
-                      dbCustKey(prefill.custId, prefill.cust);
-                  return (
-                    <tr
-                      key={d.virtual ? d.id : d.id}
-                      ref={focused ? highlightRef : null}
-                      className={
-                        dirty
-                          ? 'bg-amber-50/60'
-                          : focused
-                            ? 'bg-amber-50/40 ring-2 ring-amber-400'
-                            : isMissing
-                              ? 'bg-red-50/30'
-                              : 'hover:bg-slate-50/60'
-                      }
-                    >
-                      <td className={td}>
-                        <div className="flex items-center gap-1.5">
-                          <span className="font-mono text-[10px] text-slate-400 shrink-0">
-                            {d.custId || '—'}
-                          </span>
-                          <span className="text-[12.5px] text-slate-800 truncate">
-                            {custLabel(d.custId, d.cust)}
-                          </span>
-                        </div>
-                      </td>
-                      <td className={td + ' text-slate-700'}>{d.grp}</td>
-                      <td className={td} style={{ minWidth: 140 }}>
-                        {canEdit && !isMissing ? (
-                          <select
-                            value={edits[d.id] || d.ps}
-                            onChange={(e) =>
-                              setEdit(byId.get(d.id) || d, e.target.value)
-                            }
-                            title="Sửa PS — sau khi Lưu, kế hoạch cả năm tự chuyển sang PS mới."
-                            className={
-                              cellSel +
-                              (dirty ? ' border-amber-400' : ' border-slate-200')
-                            }
-                          >
-                            {psOptions.map((p) => (
-                              <option key={p} value={p}>{p}</option>
-                            ))}
-                            {!psOptions.includes(d.ps) && (
-                              <option value={d.ps}>{d.ps}</option>
-                            )}
-                          </select>
-                        ) : (
-                          <span className="text-[12.5px]">{d.ps}</span>
-                        )}
-                        {psLa(d.ps) && (
-                          <span
-                            title='PS không có trong dm_ps — hoá đơn sẽ không khớp kế hoạch.'
-                            className="ml-1 px-1 rounded bg-red-100 text-red-700 text-[10px] font-bold cursor-help"
-                          >
-                            !
-                          </span>
-                        )}
-                      </td>
-                      <td className={td + ' text-[12px] text-slate-600'}>
-                        {d.mien || '—'}
-                      </td>
-                      <td className={td}>
-                        <span className="inline-flex items-center gap-1.5" title={
-                          d.status === 'diff'
-                            ? 'KH: ' + (d.planPs || []).join(', ')
-                            : st.label
-                        }>
-                          <span className={'inline-block w-2 h-2 rounded-full shrink-0 ' + st.dot} />
-                          <span className={'text-[11px] font-medium ' + st.cls}>
-                            {st.label}
-                          </span>
-                        </span>
-                        {d.status === 'diff' && d.planPs && d.planPs.length > 0 && (
-                          <span className="text-[10px] text-slate-400 ml-1">
-                            ({d.planPs.join(', ')})
-                          </span>
-                        )}
-                      </td>
-                      {canEdit && (
-                        <td className={td + ' whitespace-nowrap text-right'}>
-                          {d.status === 'diff' && !isMissing && (
-                            <button
-                              onClick={() =>
-                                onSave([{
-                                  id: d.id,
-                                  custId: d.custId,
-                                  cust: d.cust,
-                                  grp: d.grp,
-                                  ps: d.ps,
-                                }])
-                              }
-                              disabled={busy}
-                              title="Áp dụng PS này vào kế hoạch"
-                              className="p-1 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded disabled:opacity-50"
-                            >
-                              <RefreshCw size={13} />
-                            </button>
-                          )}
-                          {isMissing ? (
-                            <button
-                              onClick={() =>
-                                onSave([{
-                                  custId: d.custId,
-                                  cust: d.cust,
-                                  grp: d.grp,
-                                  ps: d.ps,
-                                }])
-                              }
-                              disabled={busy}
-                              title="Khai báo địa bàn này"
-                              className="p-1 text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 rounded disabled:opacity-50"
-                            >
-                              <Plus size={13} />
-                            </button>
-                          ) : (
-                            <button
-                              onClick={() => doDelete(d)}
-                              disabled={busy}
-                              className="p-1 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded disabled:opacity-50"
-                            >
-                              <Trash2 size={13} />
-                            </button>
-                          )}
-                        </td>
-                      )}
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+      {/* ---- Cây địa bàn (trái) + thẻ chi tiết bệnh viện (phải) ---- */}
+      <div
+        className="grid gap-3 items-start lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]"
+        style={{ '--db-h': caoKhung + 'px' }}
+      >
+        <div className="flex flex-col lg:h-[var(--db-h)] min-w-0">
+          <div className="flex items-center gap-3 pb-2 text-[12px] text-slate-600">
+            <span>
+              {fmtInt(soKh)} bệnh viện · số tiền là thực hiện YTD {FY_LABEL}
+            </span>
+            <span className="flex-1" />
+            <label className="flex items-center gap-1.5">
+              Sắp xếp
+              <select
+                value={sapXep}
+                onChange={(e) => setSapXep(e.target.value)}
+                className="px-1.5 py-1 text-[12px] border border-slate-200 rounded-md bg-white outline-none focus:border-emerald-500"
+              >
+                <option value="ten">Tên</option>
+                <option value="dt">Doanh thu</option>
+              </select>
+            </label>
+            <button
+              type="button"
+              onClick={() => {
+                setMoTatCa(!tuMo);
+                setMoKh(new Map());
+                if (!tuMo) setMienDong(new Set());
+              }}
+              className="px-2 py-1 text-[12px] text-slate-700 border border-slate-200 bg-white rounded-md hover:bg-slate-50"
+            >
+              {tuMo ? 'Thu gọn nhóm SP' : 'Mở hết nhóm SP'}
+            </button>
+          </div>
+          <div ref={cayRef} className="flex-1 min-h-0 lg:overflow-y-auto">
+            {cay.length === 0 ? (
+              <div className="bg-white rounded-lg border border-slate-200 px-4 py-12 text-center text-slate-500 text-[13px]">
+                {tatCa.length === 0
+                  ? 'Chưa có địa bàn nào được khai báo'
+                  : 'Không có địa bàn nào khớp bộ lọc'}
+              </div>
+            ) : (
+              <DiaBanCay
+                cay={cay}
+                mienDong={mienDong}
+                onMoMien={(m) =>
+                  setMienDong((prev) => {
+                    const o = new Set(prev);
+                    if (!o.delete(m)) o.add(m);
+                    return o;
+                  })
+                }
+                ctx={{
+                  edits,
+                  canEdit,
+                  busy,
+                  psOptions,
+                  psLa,
+                  chongLan: (d) => !d.virtual && chongLan.has(khoaTo(d)),
+                  chon,
+                  dangMo,
+                  loaiBvCua: (id) => custById.get(id)?.loaiBv,
+                  onChon: xemBenhVien,
+                  onMoKh: (key, mo) => setMoKh((prev) => new Map(prev).set(key, mo)),
+                  onEdit: setEdit,
+                  onApDung: (d) =>
+                    onSave([{ id: d.id, custId: d.custId, cust: d.cust, grp: d.grp, ps: d.ps }]),
+                  onKhaiBao: (d) =>
+                    onSave([{ custId: d.custId, cust: d.cust, grp: d.grp, ps: d.ps }]),
+                  onXoa: doDelete,
+                }}
+              />
+            )}
           </div>
         </div>
-      )}
-      {sortedRows.length > MAX_DIA_BAN_ROWS && (
-        <div className="px-3 py-2 text-[12px] text-slate-500 bg-white rounded-lg border border-slate-200 mt-2 text-center">
-          Đang hiện {fmtInt(shownRows)}/{fmtInt(sortedRows.length)} dòng
-          — dùng bộ lọc hoặc ô tìm kiếm để thu hẹp.
-        </div>
-      )}
+        <aside
+          aria-label="Thông tin bệnh viện"
+          className={
+            'bg-white rounded-lg border border-slate-200 lg:h-[var(--db-h)] overflow-y-auto min-w-0 ' +
+            // Màn hẹp không đủ chỗ cho 2 cột: thẻ chi tiết thành tấm trượt ở đáy màn hình.
+            'max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:z-40 max-lg:max-h-[70vh] max-lg:shadow-2xl' +
+            (khChon ? '' : ' max-lg:hidden')
+          }
+        >
+          <DiaBanChiTiet
+            kh={khChon}
+            loaiBv={khChon && custById.get(khChon.custId)?.loaiBv}
+            dong={dongChon}
+            dt={dtTheoKh.get(chon)}
+            chiNhanh={chiNhanhChon}
+            onDong={() => setChon('')}
+            onThem={canAdd ? () => openAdd(chon) : null}
+          />
+        </aside>
+      </div>
     </div>
   );
 }
-
-// ============ MAIN APP ============

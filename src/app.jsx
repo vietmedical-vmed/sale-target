@@ -3127,6 +3127,7 @@ function AppInner({ initialAuth, onLogin }) {
         ) : tab === 'diaban' ? (
           <DiaBanView
             rows={teamRows}
+            rowsDoanhThu={summaryRows}
             diaBan={diaBan}
             customers={custSource}
             psOptions={allPsList}
