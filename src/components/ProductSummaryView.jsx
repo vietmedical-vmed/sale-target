@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { Filter } from './icons.jsx';
 import {
-  MONTHS, MONTH_LABELS, CURRENT_MONTH, OOP_CUST, MASK_MONEY, isYtdMonth, duKienThang, HIEN_HET_HIEU_LUC, NHAN_KD_DM,
+  MONTHS, MONTH_LABELS, CURRENT_MONTH, getCurIdx, OOP_CUST, MASK_MONEY, isYtdMonth, duKienThang, HIEN_HET_HIEU_LUC, NHAN_KD_DM,
 } from '../config/constants.js';
 import { fmtInt, fmtTy3, moneyTy3, moneyPrice } from '../lib/format.js';
 import { inSel, planCustKeys, custInPlan, matchSearch } from '../lib/text.js';
@@ -282,11 +282,11 @@ export function ProductSummaryView({
       return n;
     });
 
-  const curIdx = Math.max(0, MONTHS.indexOf(CURRENT_MONTH));
+  const curIdx = Math.max(0, getCurIdx());
   const hasAct = (i) => i <= curIdx;
   const monthIdxs = showMonths
     ? MONTHS.map((_, i) => i)
-    : MONTHS.indexOf(CURRENT_MONTH) >= 0
+    : getCurIdx() >= 0
       ? [curIdx]
       : [];
   const N_COLS =

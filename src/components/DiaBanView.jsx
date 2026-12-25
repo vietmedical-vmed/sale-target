@@ -1,19 +1,24 @@
 import React, { useState, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { Check, Loader2, Plus, RefreshCw, Search, Settings, Trash2, XIcon } from './icons.jsx';
-import { CURRENT_MONTH, FY_LABEL, MONTHS, MONTH_LABELS } from '../config/constants.js';
+import { CURRENT_MONTH, FY_LABEL, MONTHS, MONTH_LABELS, thangCuaNam } from '../config/constants.js';
 import { fmtInt } from '../lib/format.js';
 import { custLabel, deaccent, inSel } from '../lib/text.js';
-import { dbCustKey, doanhThuTheoKh, dungCay } from '../lib/diaBan.js';
+import {
+  dbCustKey, doanhThuTheoKh, doiChieuKeHoach, dungCay, sapHetHan, toHopChongLan,
+} from '../lib/diaBan.js';
+import { fmtThang } from '../lib/audit.js';
 import { api } from '../api/client.js';
 import { CustomerPicker } from './CustomerPicker.jsx';
 import { DiaBanCay } from './DiaBanCay.jsx';
 import { DiaBanChiTiet } from './DiaBanChiTiet.jsx';
+import { GiaHanDiaBan, namSau } from './GiaHanDiaBan.jsx';
 import { HoaDonLoaiTruButton } from './HoaDonLoaiTru.jsx';
 import { KhTruSoButton } from './KhTruSo.jsx';
 
 // ============ CẤU HÌNH ĐỊA BÀN (Khách hàng × Ngành hàng → PS) ============
-// dm_dia_ban khai báo ai phụ trách ngành hàng nào của khách hàng nào, áp cho cả năm.
-// Lưu khai báo là backend ghi luôn PS vào kế hoạch (trừ tổ hợp chồng lấn nhiều PS).
+// dm_dia_ban khai báo ai phụ trách ngành hàng nào của khách hàng nào, từ tháng nào đến tháng nào.
+// Lưu khai báo là backend ghi luôn PS vào kế hoạch của các tháng trong khoảng hiệu lực (trừ tổ
+// hợp có nhiều PS cùng lúc).
 // Bên trái: cây Miền → bệnh viện → nhóm SP. Bên phải: thẻ chi tiết bệnh viện đang chọn.
 const MAX_KHAI_BAO = 500; // trần số dòng của một lần khai báo hàng loạt
 const TU_MO_TOI_DA = 30; // tìm / lọc ra không quá ngần này bệnh viện thì mở sẵn nhóm SP
@@ -70,6 +75,8 @@ export function DiaBanView({
   groupFilter,
   custFilter,
   onSave,
+  onChuyen,
+  onGiaHan,
   onDelete,
   onDopChongLan,
   busy,
@@ -103,6 +110,8 @@ export function DiaBanView({
     [diaBan, viewBu],
   );
   const [edits, setEdits] = useState({}); // { id: ps } — PS đã đổi, chưa lưu
+  const [doiTu, setDoiTu] = useState(''); // '' = cả khoảng hiệu lực, 'YYYY-MM' = từ tháng đó
+  const [giaHanOpen, setGiaHanOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState(''); // '' | 'ok' | 'diff' | 'noplan' | 'missing'
   const [sapXep, setSapXep] = useState('ten'); // 'ten' | 'dt'
@@ -111,8 +120,8 @@ export function DiaBanView({
   const [moKh, setMoKh] = useState(() => new Map()); // key → đóng/mở do người dùng bấm
   const [moTatCa, setMoTatCa] = useState(false);
   // Modal "Thêm địa bàn" — cho thêm NHIỀU dòng trong 1 lượt lưu. Nút "+ Thêm dòng"
-  // thêm ô mới; Xác nhận gửi toàn bộ danh sách vào onSave (backend auto-apply cả
-  // năm cho tất cả tổ hợp không chồng lấn).
+  // thêm ô mới; Xác nhận gửi toàn bộ danh sách vào onSave (backend tự áp vào kế
+  // hoạch cho tất cả tổ hợp không chồng lấn).
   const [addOpen, setAddOpen] = useState(false);
   // Chỉ 1 PS để chọn (PS tự khai báo) → điền sẵn luôn.
   const psMacDinh = psOptions.length === 1 ? psOptions[0] : '';
@@ -223,24 +232,14 @@ export function DiaBanView({
     );
   }, [planIdx, cfgByPair]);
 
-  // Mọi khai báo kèm trạng thái đối chiếu kế hoạch cả năm, cộng dòng ảo cho tổ hợp có
+  // Mọi khai báo kèm trạng thái đối chiếu kế hoạch trong khoảng hiệu lực, cộng dòng ảo cho tổ hợp có
   // kế hoạch mà chưa khai báo. CHƯA lọc: thẻ chi tiết cần đủ nhóm SP của bệnh viện.
   const tatCa = useMemo(() => {
     const mienCua = (ps, mac) => mienByPs.get(ps) || mac || '';
     const out = filteredDiaBan.map((d) => {
       const ps = edits[d.id] || d.ps;
       const plan = planIdx.get(dbCustKey(d.custId, d.cust) + '||' + d.grp);
-      let status = 'noplan',
-        planPs = [];
-      if (plan) {
-        const inAll = new Set();
-        plan.psByMonth.forEach((s) => s.forEach((p) => inAll.add(p)));
-        if (inAll.size === 1 && inAll.has(ps)) status = 'ok';
-        else if (inAll.size > 0) {
-          status = 'diff';
-          planPs = Array.from(inAll).filter((p) => p !== ps);
-        }
-      }
+      const { status, planPs } = doiChieuKeHoach(d, ps, plan && plan.psByMonth);
       return {
         ...d,
         ps,
@@ -343,19 +342,10 @@ export function DiaBanView({
     el.scrollIntoView({ block: 'center' });
   });
 
-  // Tổ hợp chồng lấn (>1 PS cùng bu × KH × nhóm), tính trên toàn bộ khai báo của team
-  // đang xem, không theo bộ lọc.
+  // Tổ hợp chồng lấn (>1 PS cùng bu × KH × nhóm trong cùng thời gian), tính trên toàn bộ
+  // khai báo của team đang xem, không theo bộ lọc.
   const khoaTo = (d) => d.bu + '|' + dbCustKey(d.custId, d.cust) + '|' + d.grp;
-  const chongLan = useMemo(() => {
-    const m = new Map();
-    filteredDiaBan.forEach((d) => {
-      if (d.active === false) return;
-      const k = khoaTo(d);
-      if (!m.has(k)) m.set(k, new Set());
-      m.get(k).add(d.ps);
-    });
-    return new Set([...m].filter(([, s]) => s.size > 1).map(([k]) => k));
-  }, [filteredDiaBan]);
+  const chongLan = useMemo(() => toHopChongLan(filteredDiaBan, khoaTo), [filteredDiaBan]);
   const overlapCount = chongLan.size;
   const editCount = Object.keys(edits).length;
   const byId = useMemo(
@@ -370,7 +360,25 @@ export function DiaBanView({
       else o[id] = ps;
       return o;
     });
+  // Mốc đổi PS: các tháng sau tháng đầu của năm đang xem, tới tháng đầu năm sau.
+  const dauNamSau = thangCuaNam(namSau(FY_LABEL))[0];
+  const mocDoi = MONTHS.slice(1).concat(dauNamSau);
+  // Khai báo đang hiện (theo bộ lọc) hết hạn trong năm đang xem mà chưa có bản nối tiếp.
+  const sapHet = useMemo(() => {
+    const het = new Set(sapHetHan(filteredDiaBan, MONTHS[MONTHS.length - 1], khoaTo).map((d) => d.id));
+    return list.filter((d) => !d.virtual && het.has(d.id));
+  }, [list, filteredDiaBan]);
   const saveEdits = async () => {
+    if (doiTu) {
+      const ds = Object.entries(edits)
+        .filter(([, ps]) => ps)
+        .map(([id, ps]) => ({ id: Number(id), ps }));
+      if (ds.length && (await onChuyen(ds, doiTu))) {
+        setEdits({});
+        setDoiTu('');
+      }
+      return;
+    }
     // KHÔNG gửi mien (backend suy theo PS) và KHÔNG gửi khoảng hiệu lực (giữ nguyên).
     const payload = Object.entries(edits)
       .map(([id, ps]) => {
@@ -439,7 +447,7 @@ export function DiaBanView({
   };
   const saveBatch = async () => {
     if (!readyRows.length) return;
-    // Backend nhận (custId, cust, grp, ps) — không gửi tuThang (mặc định 2026-04).
+    // Không gửi tuThang: server lấy tháng đầu của năm đang xem.
     const payload = readyRows.map((r) => {
       const c = custById.get(r.custKey);
       return {
@@ -484,7 +492,7 @@ export function DiaBanView({
     if (
       !confirm(
         `Áp dụng PS từ ${batch.length} địa bàn lệch vào kế hoạch?\n\n` +
-          `Dòng kế hoạch sẽ đổi PS theo đúng địa bàn đã khai báo. ` +
+          `Dòng kế hoạch sẽ đổi PS theo đúng địa bàn đã khai báo, chỉ các tháng trong khoảng hiệu lực. ` +
           `Tổ hợp có nhiều PS chồng lấn sẽ được bỏ qua — cần dọn chồng lấn trước.`,
       )
     )
@@ -537,6 +545,17 @@ export function DiaBanView({
             Áp {diffRows.length} lệch vào KH
           </button>
         )}
+        {canEdit && sapHet.length > 0 && (
+          <button
+            onClick={() => setGiaHanOpen(true)}
+            disabled={busy}
+            title={`Các khai báo đang hiện, hết hạn trong ${FY_LABEL}`}
+            className="flex items-center gap-1.5 px-3 py-1.5 text-[13px] font-semibold border border-emerald-600 text-emerald-700 hover:bg-emerald-50 rounded-md disabled:opacity-50"
+          >
+            <RefreshCw size={14} />
+            Gia hạn {sapHet.length} địa bàn
+          </button>
+        )}
         {canAdd && (
           <button
             onClick={() => openAdd()}
@@ -562,8 +581,27 @@ export function DiaBanView({
         </div>
         {canEdit && editCount > 0 && (
           <React.Fragment>
+            <label className="flex items-center gap-1.5 text-[12.5px] text-slate-600">
+              Đổi PS
+              <select
+                value={doiTu}
+                onChange={(e) => setDoiTu(e.target.value)}
+                disabled={busy}
+                className="px-2 py-1.5 text-[13px] border border-amber-400 rounded-md bg-white outline-none focus:ring-2 focus:ring-amber-100"
+              >
+                <option value="">cho cả khoảng hiệu lực</option>
+                {mocDoi.map((mo) => (
+                  <option key={mo} value={mo}>
+                    {`từ ${fmtThang(mo)}${mo === dauNamSau ? ` (${namSau(FY_LABEL)})` : ''}`}
+                  </option>
+                ))}
+              </select>
+            </label>
             <button
-              onClick={() => setEdits({})}
+              onClick={() => {
+                setEdits({});
+                setDoiTu('');
+              }}
               disabled={busy}
               className="px-3 py-1.5 text-[13px] text-slate-500 hover:text-red-600 hover:bg-red-50 rounded-md disabled:opacity-50"
             >
@@ -598,8 +636,11 @@ export function DiaBanView({
     // Cả edits chứ không chỉ số lượng: đổi PS lần 2 trên cùng dòng giữ nguyên số
     // lượng, nút Lưu sẽ gửi PS cũ.
     edits,
+    doiTu,
+    sapHet,
     byId,
     onSave,
+    onChuyen,
     onDopChongLan,
     psMacDinh,
   ]);
@@ -693,6 +734,9 @@ export function DiaBanView({
                   disabled={savingMonth}
                   className="px-2 py-1 text-[13px] font-medium border border-slate-200 rounded-md outline-none focus:border-emerald-400 focus:ring-2 focus:ring-emerald-100 disabled:opacity-50"
                 >
+                  {curMonth && !MONTHS.includes(curMonth) && (
+                    <option value={curMonth}>{`Ngoài ${FY_LABEL} (${curMonth})`}</option>
+                  )}
                   {MONTHS.map((mo, i) => (
                     <option key={mo} value={mo}>
                       {MONTH_LABELS[i] + ' (' + mo + ')'}
@@ -819,7 +863,7 @@ export function DiaBanView({
                   Thêm địa bàn
                 </div>
                 <span className="text-[11.5px] text-slate-500">
-                  {addRows.length} dòng · sẽ áp cả năm sau khi lưu
+                  {addRows.length} dòng · áp vào kế hoạch từ đầu {FY_LABEL} sau khi lưu
                 </span>
                 <div className="flex-1" />
                 <button
@@ -942,6 +986,15 @@ export function DiaBanView({
           </div>
         )
       }
+      {canEdit && giaHanOpen && (
+        <GiaHanDiaBan
+          open
+          onClose={() => setGiaHanOpen(false)}
+          ids={sapHet.map((d) => d.id)}
+          busy={busy}
+          onGiaHan={onGiaHan}
+        />
+      )}
       {/* ---- Cây địa bàn (trái) + thẻ chi tiết bệnh viện (phải) ---- */}
       <div
         className="grid gap-3 items-start lg:grid-cols-[minmax(0,1fr)_minmax(340px,32%)]"

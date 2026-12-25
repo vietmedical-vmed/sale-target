@@ -1,6 +1,6 @@
 import { useState, useMemo, useContext, useEffect, useCallback, useRef } from 'react';
 import { Clock, Download, Loader2, RefreshCw, AlertCircle, Search } from './icons.jsx';
-import { CURRENT_MONTH, NO_MSET, TEAMS } from '../config/constants.js';
+import { CURRENT_MONTH, FY_LABEL, NO_MSET, TEAMS } from '../config/constants.js';
 import { QuotaThauCtx, DotEditor, dotDuThongTin, QuotaThauModal, grpKey } from './QuotaThau.jsx';
 import { MultiSelect } from './MultiSelect.jsx';
 import { sanPhamAmQuota } from '../lib/quota.js';
@@ -404,7 +404,7 @@ export function KiemTraThauView({
     return [...m.values()];
   };
   const moSuaQuotaTuHd = (qLine) => {
-    const fy = (rows.find((r) => r.fy) || {}).fy || 'FY26';
+    const fy = (rows.find((r) => r.fy) || {}).fy || FY_LABEL;
     setSuaQuota({
       fy,
       ps: qLine.ps,
@@ -919,7 +919,7 @@ export function KiemTraThauView({
           }}
           onSuaQuota={moSuaQuotaTuHd}
           dotsOf={(ps, custId, grp) => {
-            const fy = (rows.find((x) => x.fy) || {}).fy || 'FY26';
+            const fy = (rows.find((x) => x.fy) || {}).fy || FY_LABEL;
             return ctx.dotsByGroup.get(grpKey(fy, ps, custId, grp)) || [];
           }}
           onQuotaDoi={async () => {

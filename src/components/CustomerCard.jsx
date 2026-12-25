@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useContext } from 'react';
 import { ChevronDown, ChevronRight, Plus, Trash2 } from './icons.jsx';
-import { CURRENT_MONTH, MASK_MONEY, MONTHS, NO_MSET, isYtdMonth, duKienThang } from '../config/constants.js';
+import { CURRENT_MONTH, MASK_MONEY, MONTHS, NHAN_KD_DM, NO_MSET, isYtdMonth, duKienThang } from '../config/constants.js';
 import { fmtTy3, moneyTy3 } from '../lib/format.js';
 import { Modal } from './Modal.jsx';
 import { ProductGroupSection } from './ProductGroupSection.jsx';
@@ -211,7 +211,7 @@ export const CustomerCard = React.memo(function CustomerCard({
               </div>
               <div className="text-right min-w-[60px]">
                 <div className="text-[10px] uppercase tracking-wide text-slate-400">
-                  Khả dụng FY26
+                  {NHAN_KD_DM}
                 </div>
                 <div
                   className={`text-[13px] font-semibold tabular-nums ${stats.quotaAvailDt > 0 ? 'text-orange-600' : stats.quotaAvailDt < 0 ? 'text-red-600' : 'text-slate-400'}`}

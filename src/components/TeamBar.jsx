@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect, useMemo } from 'react';
 import { ChevronDown } from './icons.jsx';
-import { TEAMS, TEAM_ALL, MONTHS, CURRENT_MONTH, duKienThang } from '../config/constants.js';
+import { TEAMS, TEAM_ALL, FY_LABEL, MONTHS, CURRENT_MONTH, duKienThang } from '../config/constants.js';
 import { moneyTy3 } from '../lib/format.js';
 
 export function TeamSwitcher({ value, onChange }) {
@@ -171,7 +171,7 @@ export function TeamSummaryBar({ rows, oopRows, value, onChange }) {
               >
                 {masked ? '**' : s.dtUpd > 0 ? pct + '%' : '—'}
               </span>
-              <span className="text-[10px] text-slate-400">TH FY26</span>
+              <span className="text-[10px] text-slate-400">TH {FY_LABEL}</span>
             </div>
             <div className="h-1 bg-slate-100 rounded-full overflow-hidden">
               {masked ? null : (

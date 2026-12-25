@@ -1,7 +1,8 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
 import type { Session } from "../_shared/auth.ts";
 import { json } from "../_shared/cors.ts";
-import { COL, FIELDS, PAGE, CONCURRENCY, onlyPlanMonths } from "./config.ts";
+import { COL, FIELDS, PAGE, CONCURRENCY, onlyMonths } from "./config.ts";
+import { chonNam, NAM_MAC_DINH, type NamTaiChinh } from "./nam.ts";
 import { applyScope, readScopeParams, parseGroups, mienScope, scopeParams } from "./scope.ts";
 
 // Đọc hết mọi trang của một truy vấn (PostgREST cắt mỗi lần ở max_rows = 1000).
@@ -35,8 +36,8 @@ export function diaBanErr(error: { message?: string }, req?: Request) {
 
 // PS tự khai báo địa bàn: chỉ được THÊM bản mới cho CHÍNH MÌNH, và chỉ cho tổ hợp
 // (KH × ngành hàng) chưa có PS khác — kể cả trong dm_dia_ban lẫn trên dòng kế hoạch.
-// Lý do: upsert_dm_dia_ban tự apply_dia_ban_to_plan, ghi PS xuống MỌI dòng kế hoạch
-// của tổ hợp; nếu PS khác đang có kế hoạch ở đó thì sẽ bị "cướp" dòng.
+// Lý do: upsert_dm_dia_ban tự apply_dia_ban_to_plan, ghi PS xuống dòng kế hoạch của tổ
+// hợp trong khoảng hiệu lực; nếu PS khác đang có kế hoạch ở đó thì sẽ bị "cướp" dòng.
 // Sửa/xoá/chuyển địa bàn vẫn chỉ admin/manager. Ghi đè ps/active trên `rows`.
 // Trả { status, error } khi phải chặn, null khi hợp lệ.
 export async function kiemTraPsThemDiaBan(
@@ -369,14 +370,27 @@ export async function mienForPs(db: ReturnType<typeof createClient>, psName: str
   return list.length === 1 ? list[0] as string : null;
 }
 
+// Năm tài chính của request (payload.fy, không gửi = năm đang chạy). Chỉ lỗi "chưa có bảng"
+// mới rơi về mặc định; lỗi khác phải báo ra, nếu không một lần DB chập chờn sẽ âm thầm trả
+// hoặc ghi dữ liệu của năm cũ.
+export async function namCuaRequest(
+  db: ReturnType<typeof createClient>,
+  payload: Record<string, unknown> = {},
+): Promise<string | null> {
+  const { data, error } = await db.schema("shared").from("nam_tai_chinh").select("fy, trang_thai");
+  if (error && error.code !== "PGRST205" && error.code !== "42P01") throw new Error(error.message);
+  return chonNam(payload && payload.fy, error ? NAM_MAC_DINH : (data || []) as NamTaiChinh[]);
+}
+
 export async function fetchAll(
   db: ReturnType<typeof createClient>,
   sess: Session,
   payload: Record<string, unknown>,
+  months: string[],
 ) {
   const cols = FIELDS.map((f) => COL[f]).join(",") + ",id,_rev";
   let countQ = db.schema("shared").from("sale_target").select("id", { count: "exact", head: true });
-  countQ = onlyPlanMonths(applyScope(countQ, sess, payload));
+  countQ = onlyMonths(applyScope(countQ, sess, payload), months);
   const { count, error: cErr } = await countQ;
   if (cErr) throw new Error(cErr.message);
   const total = count || 0;
@@ -391,7 +405,7 @@ export async function fetchAll(
       let q = db.schema("shared").from("sale_target").select(cols)
         .order("id", { ascending: true })
         .range(from, from + PAGE - 1);
-      q = onlyPlanMonths(applyScope(q, sess, payload));
+      q = onlyMonths(applyScope(q, sess, payload), months);
       const { data, error } = await q;
       if (error) throw new Error(error.message);
       for (let i = 0; i < (data as unknown[]).length; i++) out[from + i] = data[i];

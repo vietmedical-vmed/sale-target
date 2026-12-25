@@ -1,21 +1,44 @@
-export const MONTHS = [
-  '2026-04', '2026-05', '2026-06', '2026-07', '2026-08', '2026-09',
-  '2026-10', '2026-11', '2026-12', '2027-01', '2027-02', '2027-03',
-];
+// Năm tài chính đang xem: FYyy = tháng 4 năm yy → tháng 3 năm sau. Server quyết định năm
+// (bảng shared.nam_tai_chinh) và trả về trong getData; loadData gọi setNamTaiChinh. Giá trị
+// khởi tạo chỉ dùng trước lần tải đầu, hoặc khi API là bản cũ chưa trả `fy`.
+export function thangCuaNam(fy) {
+  const m = /^FY(\d{2})$/.exec(fy || '');
+  if (!m) return null;
+  const y = 2000 + Number(m[1]);
+  return Array.from({ length: 12 }, (_, i) =>
+    i < 9 ? `${y}-${String(i + 4).padStart(2, '0')}` : `${y + 1}-0${i - 8}`,
+  );
+}
 
-// Mã năm tài chính suy từ tháng đầu ('2026-04' → 'FY26'), dùng cho nhãn cột.
-export const FY_LABEL = `FY${MONTHS[0].slice(2, 4)}`;
+// Mã năm ('FY26') dùng cho nhãn cột và gửi kèm request. Các biến dưới là live binding:
+// đọc trong hàm / render, không chép ra hằng số ở đầu module khác.
+export let FY_LABEL = 'FY26';
+export let MONTHS = thangCuaNam(FY_LABEL);
 // Cột khả dụng định mức (quota định mức − TH YTD).
-export const NHAN_KD_DM = `Khả dụng ${FY_LABEL}`;
+export let NHAN_KD_DM = `Khả dụng ${FY_LABEL}`;
+// Mã năm sai / trống: giữ nguyên năm đang xem.
+export function setNamTaiChinh(fy) {
+  const thang = thangCuaNam(fy);
+  if (!thang) return;
+  FY_LABEL = fy;
+  MONTHS = thang;
+  NHAN_KD_DM = `Khả dụng ${fy}`;
+}
 
 export const MONTH_LABELS = [
   'T4', 'T5', 'T6', 'T7', 'T8', 'T9', 'T10', 'T11', 'T12', 'T1', 'T2', 'T3',
 ];
 
 export let CURRENT_MONTH = '2026-09';
-export function setCurrentMonth(m) { CURRENT_MONTH = m; }
+// Tháng hiện tại có thể nằm ngoài năm đang xem (đầu tháng 4 chưa chuyển năm, xem năm cũ):
+// vẫn giữ tháng thật, không bỏ qua — bỏ qua thì app chạy tiếp với giá trị khởi tạo ở trên.
+export function setCurrentMonth(m) {
+  if (/^\d{4}-(0[1-9]|1[0-2])$/.test(m || '')) CURRENT_MONTH = m;
+}
 
-export const getCurIdx = () => MONTHS.indexOf(CURRENT_MONTH);
+// Vị trí tháng hiện tại trong 12 tháng. Năm đã qua hết → tháng cuối; năm chưa bắt đầu → −1.
+export const getCurIdx = () =>
+  CURRENT_MONTH > MONTHS[MONTHS.length - 1] ? MONTHS.length - 1 : MONTHS.indexOf(CURRENT_MONTH);
 export const getNoteMonth = () => MONTHS[Math.max(0, getCurIdx() - 1)];
 export const isYtdMonth = (mo) => (mo || '') <= CURRENT_MONTH;
 

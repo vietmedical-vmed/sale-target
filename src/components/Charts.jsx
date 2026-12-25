@@ -1,4 +1,5 @@
 import { useRef, useEffect } from 'react';
+import { NHAN_KD_DM } from '../config/constants.js';
 
 export function WaterfallChart({ dt, dtUpd, dtYtd, qDinhMucDt, kdDmBuDt }) {
   const canvasRef = useRef(null);
@@ -35,7 +36,7 @@ export function WaterfallChart({ dt, dtUpd, dtYtd, qDinhMucDt, kdDmBuDt }) {
       chartRef.current = new ChartJS(canvasRef.current, {
         type: 'bar',
         data: {
-          labels: ['Target đầu năm', 'Dthu dự kiến', 'Chênh lệch', 'KH còn lại', 'Khả dụng FY26'],
+          labels: ['Target đầu năm', 'Dthu dự kiến', 'Chênh lệch', 'KH còn lại', NHAN_KD_DM],
           datasets: [
             {
               label: 'base',

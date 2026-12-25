@@ -192,11 +192,12 @@ Khai báo **(Khách hàng × Ngành hàng) → PS phụ trách** trong `shared.d
 - Danh sách PS lấy từ `shared.dm_ps`; PS không có trong `dm_ps` bị đánh dấu đỏ (hoá đơn của họ sẽ không bao giờ khớp kế hoạch).
 - **Miền không nhập tay** — là thuộc tính của PS, server tự suy lại khi lưu.
 - **Thời gian hiệu lực:** mỗi khai báo có `[tu_thang, den_thang]` dạng `'YYYY-MM'` (`den_thang` NULL = còn hiệu lực).
-  - Đổi người phụ trách giữa năm = **Chuyển PS** (`chuyen_dia_ban`): đóng bản cũ ở tháng liền trước + mở bản mới, trong 1 giao dịch. Quá khứ giữ nguyên.
-  - Sửa PS tại chỗ = sửa sai cho cả khoảng hiệu lực của bản đó.
-  - Ô "Xem theo tháng" chọn thời điểm; khai báo trước cho tương lai được.
-- **Không được có khoảng trống:** tổ hợp đã khai báo thì mọi tháng có dòng kế hoạch phải được phủ; mọi đường ghi kiểm qua `v_dia_ban_khoang_trong` trong cùng giao dịch và huỷ cả lô nếu vi phạm.
-- **Áp vào kế hoạch:** nút "Áp N lệch vào KH" và nút áp từng dòng ghi PS/Miền xuống `sale_target` trong đúng khoảng hiệu lực của bản đó. Bản có nhiều PS chồng lấn thời gian bị bỏ qua và báo lại.
+  - Đổi người phụ trách từ một tháng = đổi PS rồi chọn **"Đổi PS từ T…"** cạnh nút Lưu (`chuyen_dia_ban_hang_loat`): đóng bản cũ ở tháng liền trước + mở bản mới, cả lô trong 1 giao dịch. Quá khứ giữ nguyên. Mốc chọn được gồm tháng đầu năm sau.
+  - Sửa PS tại chỗ ("cho cả khoảng hiệu lực") = sửa sai cho mọi tháng trong khoảng của bản đó, kể cả tháng đã qua.
+  - Khai báo mới bắt đầu từ tháng đầu của năm đang xem.
+  - **Gia hạn hàng loạt** (`gia_han_dia_ban`): kéo dài các bản đang hiện hết hạn trong năm mà chưa có bản nối tiếp, đến hết năm sau hoặc không thời hạn. Có xem trước; bỏ qua và nêu lý do với bản chồng PS khác hoặc PS không còn Active; không bao giờ rút ngắn hạn.
+- **Không được có khoảng trống:** xoá khai báo mà làm tháng đang có kế hoạch mất người phụ trách thì bị huỷ cả lô (kiểm qua `v_dia_ban_khoang_trong`, chỉ các tháng trong khoảng của bản vừa xoá).
+- **Áp vào kế hoạch:** lưu khai báo là tự áp; nút "Áp N lệch vào KH" và nút áp từng dòng áp lại. Cả ba ghi PS/Miền xuống `sale_target` trong đúng khoảng hiệu lực của bản đó. Bản có nhiều PS chồng lấn thời gian bị bỏ qua và báo lại.
 - **Thẻ Cấu hình hệ thống (admin):** tháng hiện tại, hạn chót, Đồng bộ thực hiện, Đối chiếu thực hiện, Loại trừ hoá đơn, danh mục PS.
 
 ### 6.5 Tính năng ngang
@@ -353,12 +354,12 @@ Cờ phụ: dồn cuối năm (tốc độ cần > 1,3 × tốc độ TH YTD); �
 
 1. **Một sản phẩm có thể có nhiều dòng** nếu đơn giá khác nhau; không dedup.
 2. **Thực hiện khớp theo PS**: một KH có thể do nhiều PS phụ trách; hoá đơn xuất theo lô đứng tên 1 PS được chia lại theo phiếu SV / số tiền / tỷ lệ tạm (§5.3).
-3. **Năm tài chính**: tháng 04 năm nay → tháng 03 năm sau. App chỉ tải 12 tháng FY đang chạy (`PLAN_MONTHS`).
+3. **Năm tài chính**: tháng 04 năm nay → tháng 03 năm sau. App chỉ tải 12 tháng của một năm; năm đang chạy lấy từ bảng `shared.nam_tai_chinh` (chưa có bảng thì là FY26).
 4. **Chỉ cột trong `EDITABLE` / `MANAGER_EDITABLE` / `ADMIN_EDITABLE`** được sửa qua `updateCells`; RPC `update_sale_target_cells` từ chối mọi cột khác, kể cả cột quota.
 5. **Khoá sau hạn chót** cho non-admin (§4.2).
 6. **Sản phẩm mới** gắn `bu` của người tạo, SL đầu năm = 0, SL thực hiện = 0.
 7. **Phạm vi quyền khoá phía server**; quyền đọc lại từ `shared.users` mỗi request.
-8. **Địa bàn**: không tự đổi kế hoạch — phải chủ động "Áp"; mỗi bản chỉ ghi vào tháng trong khoảng hiệu lực; đổi PS giữa năm = đóng bản cũ + mở bản mới; không được có khoảng trống.
+8. **Địa bàn**: lưu khai báo là tự áp vào kế hoạch; mỗi bản chỉ ghi vào tháng trong khoảng hiệu lực; đổi PS giữa năm = đóng bản cũ + mở bản mới; không được có khoảng trống.
 9. **Quota chỉ ở `quota_thau`/`dot_thau`**; bắt buộc tháng thầu + hiệu lực; quota > 0 không vào đợt thiếu thông tin. Ngoại lệ: thầu cũ nhập được quota dù đợt chưa có tháng/hiệu lực (đợt chưa khớp HĐ), và chỉ admin thêm/xoá đợt thầu cũ.
 10. **Đơn giá CTTM FY26** = `dm_vat_tu.don_gia_thau_moi` (giữ VAT).
 11. **Đổi tên SP theo danh mục**: trigger hoá đơn lấy SP theo `dm_vat_tu` (`ma_bravo` + nhóm); kế hoạch THNS & CSVT đã ánh xạ sang danh mục mới (28/10).
@@ -438,7 +439,7 @@ Nguồn ngoài   : script Python ngoài repo nạp hoá đơn, phiếu SV, số 
 - **Lịch sử migration lệch DB:** một số migration 09/11–19/11 áp bằng `db query` chưa `migration repair`; chạy `db push` trước khi đồng bộ sẽ chạy lại chúng.
 - **Dữ liệu hợp đồng chưa đủ:** chỉ ~24% dòng HĐ map được mã SP; Medtronic DHM/DMĐ không có HĐ. Đối chiếu quota ↔ HĐ có thể báo lệch giả.
 - **CORS `*`** + `--no-verify-jwt`: an toàn dựa hoàn toàn vào token HMAC; cần bảo vệ `SESSION_SECRET`.
-- **FY hard-code:** `PLAN_MONTHS` còn viết cứng FY26; phải đổi trước FY27.
+- **FY27:** app và API đã đọc năm từ `shared.nam_tai_chinh`. Còn lại trước khi lập FY27: ô chọn năm + sao chép kế hoạch, các hàm quota / cron có mặc định `FY26`, địa bàn hết hạn 03/2027.
 
 ### 12.2 Giả định
 - Hoá đơn, phiếu SV, số tiền chia được nạp đúng và đủ bởi script ngoài repo; admin chạy đồng bộ sau mỗi lần nạp.
@@ -473,7 +474,7 @@ Nguồn ngoài   : script Python ngoài repo nạp hoá đơn, phiếu SV, số 
 - **Kế hoạch:** `updateCells` · `addProduct` · `addProducts` · `ensureMonthRow` · `deleteProduct` · `deleteCustomer` · `getGiaiTrinh` · `getGiaiTrinhThang` · `saveGiaiTrinh`
 - **Quota:** `getQuotaThau` · `saveDotThau` · `deleteDotThau` · `saveQuotaThau` · `exportQuotaThau` · `ganQuotaHopDong` · `getHopDongNhom` · `getQuotaChoDuyet` · `duyetQuotaThau` · `duyetDotThau` (3 action cuối không còn dùng)
 - **Kiểm tra thông tin thầu:** `ktGetTrangThai` · `ktCapNhatXuLy` · `ktLuuSnapshot` · `ktDoiChieuHopDong` · `ktGoiYDot` · `ktHopDongTheoSanPham` · `ktChiTietKhoa` · `ktGanTay` · `ktBoGanTay` · `ktThemAlias` · `ktChuyenTheoHd`
-- **Địa bàn & PS:** `getDiaBan` · `saveDiaBan` · `chuyenDiaBan` · `dopChongLan` · `deleteDiaBan` · `savePs`
+- **Địa bàn & PS:** `getDiaBan` · `saveDiaBan` · `chuyenDiaBan` · `giaHanDiaBan` · `dopChongLan` · `deleteDiaBan` · `savePs`
 - **Thực hiện & hoá đơn:** `getOop` · `syncThucHien` · `syncJobStatus` · `suaPsHoaDon` · `suaPsHoaDonBulk` · `getHoaDonLoaiTru` · `timHoaDon` · `luuHoaDonLoaiTru` · `xoaHoaDonLoaiTru`
 - **Bản chụp:** `getChotKy` · `chotKeHoach` · `xoaChotKy` · `soSanhChot`
 - **Lịch sử:** `getAuditNhom` · `getAuditChiTiet` · `getAuditDeadline` · `getLichSuSanPham` · `getAuditLog` (giữ cho frontend cũ)

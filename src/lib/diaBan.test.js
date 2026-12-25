@@ -1,6 +1,8 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { CURRENT_MONTH, setCurrentMonth } from '../config/constants.js';
-import { doanhThuTheoKh, dungCay, dbCustKey, MIEN_RONG } from './diaBan.js';
+import {
+  doanhThuTheoKh, dungCay, dbCustKey, MIEN_RONG, doiChieuKeHoach, giaoThoiGian, sapHetHan, toHopChongLan,
+} from './diaBan.js';
 
 const goc = CURRENT_MONTH;
 beforeAll(() => setCurrentMonth('2026-06'));
@@ -59,5 +61,41 @@ describe('dungCay', () => {
     const cay = dungCay(dong, { sapXep: 'dt', dtCua: (k) => dt[k] || 0 });
     expect(cay[0].kh.map((k) => k.key)).toEqual(['BV2', 'BV1']);
     expect(cay[0].dt).toBe(6);
+  });
+});
+
+describe('validity ranges', () => {
+  const kb = (ps, tuThang, denThang = '', them = {}) => ({ k: 'x', ps, tuThang, denThang, ...them });
+
+  it('treats an empty end month as open-ended', () => {
+    expect(giaoThoiGian(kb('A', '2026-04'), kb('B', '2027-04'))).toBe(true);
+    expect(giaoThoiGian(kb('A', '2026-04', '2027-03'), kb('B', '2027-04'))).toBe(false);
+    expect(giaoThoiGian(kb('B', '2027-04'), kb('A', '2026-04', '2027-04'))).toBe(true);
+  });
+
+  it('flags only PS that share a month', () => {
+    const khoa = (d) => d.k;
+    expect(toHopChongLan([kb('A', '2026-04', '2027-03'), kb('B', '2027-04')], khoa).size).toBe(0);
+    expect([...toHopChongLan([kb('A', '2026-04', '2027-03'), kb('B', '2027-03')], khoa)]).toEqual(['x']);
+    expect(toHopChongLan([kb('A', '2026-04'), kb('A', '2027-04')], khoa).size).toBe(0);
+    expect(toHopChongLan([kb('A', '2026-04'), kb('B', '2026-04', '', { active: false })], khoa).size).toBe(0);
+  });
+
+  it('lists expiring records that nobody takes over', () => {
+    const khoa = (d) => d.k;
+    const ps = (ds) => sapHetHan(ds, '2027-03', khoa).map((d) => d.ps);
+    expect(ps([kb('A', '2026-04', '2026-09'), kb('B', '2026-10', '2027-03')])).toEqual(['B']);
+    expect(ps([kb('A', '2026-04', '2027-03'), kb('B', '2027-04')])).toEqual([]);
+    expect(ps([kb('A', '2026-04', '2027-03'), kb('B', '2026-10', '2027-03')])).toEqual(['A', 'B']);
+    expect(ps([kb('A', '2026-04'), kb('B', '2026-04', '2028-03', { k: 'y' })])).toEqual([]);
+  });
+
+  it('compares a record with the plan only inside its range', () => {
+    const plan = new Map([['2026-09', new Set(['A'])], ['2026-10', new Set(['B'])]]);
+    expect(doiChieuKeHoach(kb('A', '2026-04', '2026-09'), 'A', plan).status).toBe('ok');
+    expect(doiChieuKeHoach(kb('B', '2026-10'), 'B', plan).status).toBe('ok');
+    expect(doiChieuKeHoach(kb('A', '2026-04'), 'A', plan)).toEqual({ status: 'diff', planPs: ['B'] });
+    expect(doiChieuKeHoach(kb('A', '2027-04'), 'A', plan).status).toBe('noplan');
+    expect(doiChieuKeHoach(kb('A', '2026-04'), 'A', undefined).status).toBe('noplan');
   });
 });

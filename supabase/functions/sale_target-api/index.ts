@@ -1,11 +1,12 @@
 import { getAllowedOrigin, corsHeaders, json as _json } from "../_shared/cors.ts";
 import { verifyToken, signToken } from "../_shared/auth.ts";
-import { COL, FIELDS, EDITABLE, ADMIN_EDITABLE, MANAGER_EDITABLE, PAGE, PLAN_MONTHS, PLAN_FY, onlyPlanMonths } from "./config.ts";
+import { COL, FIELDS, EDITABLE, ADMIN_EDITABLE, MANAGER_EDITABLE, PAGE, onlyMonths } from "./config.ts";
+import { thangCuaNam } from "./nam.ts";
 import { applyScope, scopeParams, readScopeParams, parseGroups, mienScope, auditScopeParams } from "./scope.ts";
 import {
   admin, getRev, writeAuditLog, diaBanErr, kiemTraPsThemDiaBan,
   psInfo, buForPs, mienForPs,
-  fetchAll, fetchOopClassify, fetchQuotaThau, absorbOop,
+  fetchAll, namCuaRequest, fetchOopClassify, fetchQuotaThau, absorbOop,
   applyScopeTombstone, taoDotTuThangThau, kiemTraThangHieuLuc,
   BU_GIA_DANH_MUC, giaDanhMucCttm, giaDanhMuc, fetchPaged, bumpEpoch, chonMaSanPham,
 } from "./helpers.ts";
@@ -92,14 +93,16 @@ Deno.serve(async (req) => {
     }
 
     if (action === "getData") {
+      const fy = await namCuaRequest(db, payload);
+      if (!fy) return json({ ok: false, error: "nam_khong_ton_tai" }, 400);
       // Chốt rev TRƯỚC khi đọc dòng: mọi thay đổi commit sau mốc này có rev lớn hơn nên lần
       // getChanges sau sẽ nhận; đọc rev song song/sau thì có thể nhảy qua dòng chưa đọc kịp.
       const rev = await getRev(db, sess, payload);
       const [allRows, classMap, cfgRows, quotaThau, maxDocDateRes] = await Promise.all([
-        fetchAll(db, sess, payload),
+        fetchAll(db, sess, payload, thangCuaNam(fy)),
         fetchOopClassify(db, sess, payload).catch(() => new Map()),
         db.schema("shared").from("app_config").select("key, value").then(r => r.data || []),
-        fetchQuotaThau(db, sess, payload).catch(() => ({ dots: [], quotas: [] })),
+        fetchQuotaThau(db, sess, { ...payload, fy }).catch(() => ({ dots: [], quotas: [] })),
         db.schema("app_sale").from("hoa_don_bovattu")
           .select("ngay_tai_lieu")
           .order("ngay_tai_lieu", { ascending: false })
@@ -130,7 +133,7 @@ Deno.serve(async (req) => {
       const oopRowNums = oopDbRows.map((r) => r.id);
       const oopRowRevs = oopDbRows.map((r) => Number(r._rev) || 0);
       return json({
-        ok: true, fields: FIELDS, rows, rowNums, rowRevs,
+        ok: true, fy, fields: FIELDS, rows, rowNums, rowRevs,
         oopRows, oopMeta, oopRowNums, oopRowRevs, rev,
         dots: quotaThau.dots, quotas: quotaThau.quotas,
         role: sess.r, scope: sess.s, bu: sess.b, username: sess.u,
@@ -150,6 +153,9 @@ Deno.serve(async (req) => {
     //  - transaction dài (đồng bộ thực hiện ~50 s, ghi hàng nghìn dòng) tăng
     //    app_config.sale_target_epoch → client thấy epoch đổi thì tải lại toàn bộ.
     if (action === "getChanges") {
+      const fy = await namCuaRequest(db, payload);
+      if (!fy) return json({ ok: false, error: "nam_khong_ton_tai" }, 400);
+      const months = thangCuaNam(fy);
       const REV_LOOKBACK = 500;
       const sinceRev = Number(payload.sinceRev) || 0;
       const fromRev = Math.max(0, sinceRev - REV_LOOKBACK);
@@ -163,7 +169,7 @@ Deno.serve(async (req) => {
           .gt("_rev", fromRev)
           .order("_rev", { ascending: true })
           .range(from, from + PAGE - 1);
-        q = onlyPlanMonths(applyScope(q, sess, payload));
+        q = onlyMonths(applyScope(q, sess, payload), months);
         const { data, error } = await q;
         if (error) throw new Error(error.message);
         changed.push(...(data || []));
@@ -211,7 +217,9 @@ Deno.serve(async (req) => {
     }
 
     if (action === "getQuotaThau") {
-      const { dots, quotas } = await fetchQuotaThau(db, sess, payload);
+      const fy = await namCuaRequest(db, payload);
+      if (!fy) return json({ ok: false, error: "nam_khong_ton_tai" }, 400);
+      const { dots, quotas } = await fetchQuotaThau(db, sess, { ...payload, fy });
       return json({ ok: true, dots, quotas });
     }
 
@@ -395,6 +403,9 @@ Deno.serve(async (req) => {
     }
 
     if (action === "getOop") {
+      const fy = await namCuaRequest(db, payload);
+      if (!fy) return json({ ok: false, error: "nam_khong_ton_tai" }, 400);
+      const months = thangCuaNam(fy);
       const cols = FIELDS.map((f) => COL[f]).join(",") + ",id,_rev";
       const classMap = await fetchOopClassify(db, sess, payload).catch(() => new Map());
       const out: Record<string, unknown>[] = [];
@@ -403,7 +414,7 @@ Deno.serve(async (req) => {
           .eq("ngoai_ke_hoach", true)
           .order("id", { ascending: true })
           .range(from, from + PAGE - 1);
-        q = onlyPlanMonths(applyScope(q, sess, payload));
+        q = onlyMonths(applyScope(q, sess, payload), months);
         const { data, error } = await q;
         if (error) throw new Error(error.message);
         out.push(...(data || []));
@@ -745,8 +756,9 @@ Deno.serve(async (req) => {
     if (action === "addProduct") {
       if (!canEdit) return json({ ok: false, error: "forbidden" }, 403);
       const s = payload;
-      const fy = PLAN_FY;
-      const MONTHS = PLAN_MONTHS;
+      const fy = await namCuaRequest(db, payload);
+      if (!fy) return json({ ok: false, error: "nam_khong_ton_tai" }, 400);
+      const MONTHS = thangCuaNam(fy);
       const psName = sess.r === "ps" ? sess.s : String(s.ps || "").trim();
       if (!psName) return json({ ok: false, error: "Chưa chọn PS phụ trách" }, 400);
       const priceNum = Number(s.price);
@@ -936,8 +948,9 @@ Deno.serve(async (req) => {
       const loiHieuLucLo = kiemTraThangHieuLuc(items);
       if (loiHieuLucLo) return json({ ok: false, error: loiHieuLucLo }, 400);
 
-      const fy = PLAN_FY;
-      const MONTHS = PLAN_MONTHS;
+      const fy = await namCuaRequest(db, payload);
+      if (!fy) return json({ ok: false, error: "nam_khong_ton_tai" }, 400);
+      const MONTHS = thangCuaNam(fy);
 
       const psInfoCache = new Map<string, { bu: string; mien: string } | null>();
       for (const s of items) {
@@ -1131,6 +1144,10 @@ Deno.serve(async (req) => {
       if (sess.r !== "admin" && sess.r !== "manager" && !isPs) return json({ ok: false, error: "forbidden" }, 403);
       const rows = payload.rows || [];
       if (!rows.length) return json({ ok: false, error: "no_rows" }, 400);
+      // Khai báo mới không gửi tháng bắt đầu → tháng đầu của năm đang xem.
+      const fy = await namCuaRequest(db, payload);
+      if (!fy) return json({ ok: false, error: "nam_khong_ton_tai" }, 400);
+      const dauNam = thangCuaNam(fy)[0];
       if (isPs) {
         const chan = await kiemTraPsThemDiaBan(db, sess, rows);
         if (chan) return json({ ok: false, error: chan.error }, chan.status);
@@ -1169,7 +1186,7 @@ Deno.serve(async (req) => {
           mien: mienCache.get(ps) || oldMien.get(id) || "",
           ps,
           active: r.active !== false,
-          tu_thang: r.tuThang ?? "",
+          tu_thang: r.tuThang || (Number.isFinite(id) ? "" : dauNam),
           den_thang: r.denThang ?? "",
         });
       }
@@ -1181,27 +1198,42 @@ Deno.serve(async (req) => {
       return json({ ok: true, stats: data });
     }
 
+    // Đổi PS từ một tháng cho nhiều khai báo (một giao dịch), rồi áp vào kế hoạch từ tháng đó.
     if (action === "chuyenDiaBan") {
       if (sess.r !== "admin" && sess.r !== "manager") return json({ ok: false, error: "forbidden" }, 403);
-      const id = Number(payload.id);
-      const psMoi = String(payload.ps || "").trim();
       const tuThang = String(payload.tuThang || "").trim();
-      if (!Number.isFinite(id) || !psMoi || !tuThang) {
-        return json({ ok: false, error: "thieu_du_lieu" }, 400);
+      const rows = (Array.isArray(payload.rows) ? payload.rows : [])
+        .map((r: Record<string, unknown>) => ({ id: Number(r.id), ps: String(r.ps || "").trim() }));
+      if (!rows.length || !tuThang || rows.some((r: { id: number; ps: string }) => !Number.isFinite(r.id) || !r.ps)) {
+        return json({ ok: false, error: "thieu_du_lieu: thiếu khai báo, PS mới hoặc tháng bắt đầu" }, 400);
       }
-      const sc = scopeParams(sess);
-      const { data, error } = await db.rpc("chuyen_dia_ban", {
-        p_id: id,
-        p_ps_moi: psMoi,
-        p_mien: await mienForPs(db, psMoi),
-        p_tu_thang: tuThang,
-        p_bu: sc.p_bu,
-        p_mien_scope: sc.p_mien,
-        p_ps_scope: sc.p_ps,
-        p_groups: sc.p_groups,
+      const mien = new Map<string, string | null>();
+      for (const r of rows) if (!mien.has(r.ps)) mien.set(r.ps, await mienForPs(db, r.ps));
+      const { data, error } = await db.rpc("chuyen_dia_ban_hang_loat", {
+        p_rows: rows.map((r: { id: number; ps: string }) => ({ ...r, mien: mien.get(r.ps) || "" })),
+        p_tu_thang: tuThang, ...scopeParams(sess),
       });
       if (error) return diaBanErr(error, req);
-      await writeAuditLog(db, sess, "chuyenDiaBan", 1, { id, psMoi, tuThang });
+      await writeAuditLog(db, sess, "chuyenDiaBan", rows.length, { tuThang, rows: rows.slice(0, 200) });
+      return json({ ok: true, stats: data });
+    }
+
+    // Kéo dài hạn cho nhiều khai báo. denThang rỗng = không thời hạn; xemTruoc = chỉ tính.
+    if (action === "giaHanDiaBan") {
+      if (sess.r !== "admin" && sess.r !== "manager") return json({ ok: false, error: "forbidden" }, 403);
+      const ids = (Array.isArray(payload.ids) ? payload.ids : []).map(Number).filter((n: number) => Number.isFinite(n));
+      if (!ids.length) return json({ ok: false, error: "no_rows" }, 400);
+      const denThang = String(payload.denThang || "").trim() || null;
+      const xemTruoc = payload.xemTruoc === true;
+      const { data, error } = await db.rpc("gia_han_dia_ban", {
+        p_ids: ids, p_den_thang: denThang, p_xem_truoc: xemTruoc, ...scopeParams(sess),
+      });
+      if (error) return diaBanErr(error, req);
+      if (!xemTruoc) {
+        const n = Number((data as Record<string, unknown>)?.gia_han) || 0;
+        const boQua = new Set(((data as { bo_qua?: { id: number }[] })?.bo_qua || []).map((b) => b.id));
+        await writeAuditLog(db, sess, "giaHanDiaBan", n, { denThang, ids: ids.filter((i: number) => !boQua.has(i)) });
+      }
       return json({ ok: true, stats: data });
     }
 

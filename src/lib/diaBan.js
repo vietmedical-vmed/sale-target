@@ -6,6 +6,58 @@ import { MONTHS, isYtdMonth, duKienThang } from '../config/constants.js';
 export const dbCustKey = (custId, cust) =>
   String(custId || '').trim() || String(cust || '').trim();
 
+// Khai báo có hiệu lực từ tuThang đến denThang ('YYYY-MM', denThang rỗng = không thời hạn).
+export const trongHieuLuc = (d, mo) =>
+  (d.tuThang || '') <= mo && (!d.denThang || mo <= d.denThang);
+export const giaoThoiGian = (a, b) =>
+  (!b.denThang || (a.tuThang || '') <= b.denThang) &&
+  (!a.denThang || (b.tuThang || '') <= a.denThang);
+
+// Khoá các tổ hợp có 2 PS phụ trách CÙNG LÚC. PS A hết 03/2027, PS B từ 04/2027 không tính.
+export function toHopChongLan(dong, khoaCua) {
+  const theoKhoa = new Map();
+  for (const d of dong) {
+    if (d.active === false) continue;
+    const k = khoaCua(d);
+    if (!theoKhoa.has(k)) theoKhoa.set(k, []);
+    theoKhoa.get(k).push(d);
+  }
+  const out = new Set();
+  theoKhoa.forEach((ds, k) => {
+    if (ds.some((a, i) => ds.slice(i + 1).some((b) => a.ps !== b.ps && giaoThoiGian(a, b)))) out.add(k);
+  });
+  return out;
+}
+
+// Khai báo hết hạn không muộn hơn `cuoi` mà chưa có ai nhận tiếp. Bản đã đóng khi đổi PS giữa
+// năm có bản nối sau nên không tính.
+export function sapHetHan(dong, cuoi, khoaCua) {
+  const batDau = new Map();
+  for (const d of dong) {
+    if (d.active === false) continue;
+    const k = khoaCua(d);
+    batDau.set(k, [...(batDau.get(k) || []), d.tuThang || '']);
+  }
+  return dong.filter(
+    (d) =>
+      d.active !== false && d.denThang && d.denThang <= cuoi &&
+      !batDau.get(khoaCua(d)).some((t) => t > d.denThang),
+  );
+}
+
+// Đối chiếu một khai báo với kế hoạch, chỉ xét các tháng khai báo có hiệu lực.
+//   psTheoThang: Map tháng → Set PS đang có dòng kế hoạch ở tổ hợp đó.
+export function doiChieuKeHoach(d, ps, psTheoThang) {
+  const co = new Set();
+  if (psTheoThang)
+    psTheoThang.forEach((s, mo) => {
+      if (trongHieuLuc(d, mo)) s.forEach((p) => co.add(p));
+    });
+  if (!co.size) return { status: 'noplan', planPs: [] };
+  if (co.size === 1 && co.has(ps)) return { status: 'ok', planPs: [] };
+  return { status: 'diff', planPs: Array.from(co).filter((p) => p !== ps) };
+}
+
 const dtRong = () => ({
   thYtd: 0, // DThu thực hiện luỹ kế đến tháng hiện tại
   khYtd: 0, // DThu KH update luỹ kế đến tháng hiện tại
@@ -89,6 +141,7 @@ export function dungCay(dong, { sapXep = 'ten', dtCua = () => 0 } = {}) {
         k.dong.sort(
           (a, b) =>
             (a.grp || '').localeCompare(b.grp || '', 'vi') ||
+            (a.tuThang || '').localeCompare(b.tuThang || '') ||
             (a.ps || '').localeCompare(b.ps || '', 'vi'),
         ),
       );

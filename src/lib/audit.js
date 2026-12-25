@@ -23,6 +23,7 @@ export const ACTION_LABELS = {
   deleteDiaBan: 'Xóa địa bàn',
   chuyenDiaBan: 'Chuyển địa bàn',
   dopChongLan: 'Dọn PS chồng lấn',
+  giaHanDiaBan: 'Gia hạn địa bàn',
   savePs: 'Lưu PS',
   suaPsHoaDon: 'Sửa PS hóa đơn',
   suaPsHoaDonBulk: 'Sửa PS hóa đơn (hàng loạt)',
@@ -50,7 +51,7 @@ export const ACTION_GROUPS = {
   diaban: {
     label: 'Địa bàn – PS',
     color: 'bg-violet-100 text-violet-700',
-    actions: ['saveDiaBan', 'deleteDiaBan', 'chuyenDiaBan', 'dopChongLan', 'savePs', 'suaPsHoaDon', 'suaPsHoaDonBulk'],
+    actions: ['saveDiaBan', 'deleteDiaBan', 'chuyenDiaBan', 'giaHanDiaBan', 'dopChongLan', 'savePs', 'suaPsHoaDon', 'suaPsHoaDonBulk'],
   },
   hoadon: {
     label: 'Hóa đơn – Thực hiện',

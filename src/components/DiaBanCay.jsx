@@ -2,6 +2,7 @@ import React from 'react';
 import { ChevronDown, ChevronRight, Plus, RefreshCw, Trash2 } from './icons.jsx';
 import { LoaiBvTag } from './LoaiBvTag.jsx';
 import { fmtInt, moneyTy3 } from '../lib/format.js';
+import { fmtThang } from '../lib/audit.js';
 
 export const TRANG_THAI = {
   ok: { dot: 'bg-emerald-500', label: 'Khớp', cls: 'text-emerald-700' },
@@ -12,6 +13,10 @@ export const TRANG_THAI = {
 
 // Trạng thái cần xử lý hiện ngay ở hàng bệnh viện, không phải mở ra mới thấy.
 const CAN_XU_LY = ['diff', 'missing'];
+
+// Khoảng hiệu lực của khai báo: "T4/26 – T3/27", hoặc "từ T4/26" khi không thời hạn.
+const hieuLuc = (d) =>
+  d.denThang ? `${fmtThang(d.tuThang)} – ${fmtThang(d.denThang)}` : `từ ${fmtThang(d.tuThang)}`;
 
 function DongNhom({ d, ctx }) {
   const { edits, canEdit, busy, psOptions, psLa, chongLan, onEdit, onApDung, onKhaiBao, onXoa } = ctx;
@@ -26,12 +31,19 @@ function DongNhom({ d, ctx }) {
       }
     >
       <div className="min-w-0 flex items-center gap-1.5">
-        <span className="truncate text-slate-700" title={d.grp}>
-          {d.grp}
-        </span>
+        <div className="min-w-0 leading-tight">
+          <div className="truncate text-slate-700" title={d.grp}>
+            {d.grp}
+          </div>
+          {!d.virtual && d.tuThang && (
+            <div className="text-[11px] text-slate-500 tabular-nums" title="Khoảng hiệu lực">
+              {hieuLuc(d)}
+            </div>
+          )}
+        </div>
         {chongLan(d) && (
           <span
-            title="Nhóm này đang có nhiều PS cùng phụ trách"
+            title="Nhóm này có nhiều PS phụ trách cùng một thời gian"
             className="shrink-0 px-1 rounded bg-amber-100 text-amber-800 text-[10px] font-medium"
           >
             Chồng lấn
@@ -44,7 +56,7 @@ function DongNhom({ d, ctx }) {
             value={d.ps}
             onChange={(e) => onEdit(d.id, e.target.value)}
             aria-label={`PS phụ trách ${d.grp}`}
-            title="Đổi PS. Sau khi lưu, kế hoạch cả năm chuyển sang PS mới."
+            title="Đổi PS. Chọn áp dụng từ tháng nào ở cạnh nút Lưu."
             className={
               'w-full min-w-0 px-1.5 py-1 text-[12px] border rounded bg-white outline-none focus:border-emerald-500 ' +
               (dirty ? 'border-amber-400' : 'border-slate-200')
@@ -82,7 +94,7 @@ function DongNhom({ d, ctx }) {
             type="button"
             onClick={() => onApDung(d)}
             disabled={busy}
-            title="Áp dụng PS này vào kế hoạch"
+            title="Áp dụng PS này vào kế hoạch, trong khoảng hiệu lực"
             className={nut + 'hover:text-blue-600 hover:bg-blue-50'}
           >
             <RefreshCw size={13} />

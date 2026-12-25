@@ -1,4 +1,4 @@
-import { MONTHS, MONTH_LABELS, CURRENT_MONTH, HIEN_HET_HIEU_LUC, NHAN_KD_DM, NO_MSET, isYtdMonth, duKienThang } from '../config/constants.js';
+import { MONTHS, MONTH_LABELS, CURRENT_MONTH, getCurIdx, HIEN_HET_HIEU_LUC, NHAN_KD_DM, NO_MSET, isYtdMonth, duKienThang } from '../config/constants.js';
 import { quotaSanPham, banTheoThang } from './quota.js';
 
 let _XLSX = null;
@@ -28,7 +28,7 @@ function _buildSumPSSheet(XLSX, wb, data, mode, base) {
   const isDn = base === 'dn';
   const kh = isDn ? 'Target' : 'KH';
   const tr = isSL ? (v) => Math.round(Number(v) || 0) : (v) => (Number(v) || 0) / 1e6;
-  const curIdx = Math.max(0, MONTHS.indexOf(CURRENT_MONTH));
+  const curIdx = Math.max(0, getCurIdx());
   const hasAct = (i) => i <= curIdx;
   const H1 = ['Miền / PS / Khách hàng', 'Số KH'],
     H2 = ['', ''];
@@ -211,7 +211,7 @@ function _buildProdSheet(XLSX, wb, data, mode, base) {
   const isDn = base === 'dn';
   const kh = isDn ? 'Target' : 'KH update';
   const tr = isSL ? (v) => Math.round(Number(v) || 0) : (v) => (Number(v) || 0) / 1e6;
-  const curIdx = Math.max(0, MONTHS.indexOf(CURRENT_MONTH));
+  const curIdx = Math.max(0, getCurIdx());
   const hasAct = (i) => i <= curIdx;
   const H1 = ['Miền / Nhóm SP / SP / KH'],
     H2 = [''];
@@ -487,7 +487,7 @@ export async function exportChiTietKeHoach(tree, quota) {
     : ['Quota 1/4', 'Quota thầu chính', 'Quota thầu bổ sung', 'Tổng quota'];
   const H = [
     'BU', 'Miền', 'PS', 'Mã KH', 'Khách hàng', 'Nhóm SP', 'Mã SP', 'Sản phẩm', 'Đơn giá',
-    ...qCols, 'Tháng mở thầu', 'Hiệu lực thầu (tháng)', 'Quota on hand', 'SL TH YTD', 'Khả dụng FY26',
+    ...qCols, 'Tháng mở thầu', 'Hiệu lực thầu (tháng)', 'Quota on hand', 'SL TH YTD', NHAN_KD_DM,
     ...MONTH_LABELS.map((m) => `SL đầu năm ${m}`), 'Tổng SL đầu năm', 'DThu KH đầu năm',
     ...MONTH_LABELS.map((m) => `SL update ${m}`), 'Tổng SL update', 'DThu KH update', 'Chênh lệch DThu',
     'DThu TH YTD',

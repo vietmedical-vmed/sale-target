@@ -13,7 +13,7 @@ import {
   LogOut, Eye, EyeOff, UserPlus, HelpCircle, Pencil,
 } from './components/icons.jsx';
 import {
-  MONTHS, MONTH_LABELS, CURRENT_MONTH, setCurrentMonth, setDeadlineDay,
+  MONTHS, MONTH_LABELS, FY_LABEL, setNamTaiChinh, CURRENT_MONTH, setCurrentMonth, setDeadlineDay,
   getCurIdx, getNoteMonth, isYtdMonth, duKienThang, NO_MSET, TOK_KEY,
   TEAMS, canSwitchTeam, OOP_CUST,
   setMaskMoney as setGlobalMaskMoney, ALIAS_MAP, setAliasMap,
@@ -36,6 +36,7 @@ import { ProductSummaryView } from './components/ProductSummaryView.jsx';
 import { SummaryView } from './components/SummaryView.jsx';
 import { buildCatalogIndex, AddCustomerModal, NewCustomerCard } from './components/AddProduct.jsx';
 import { DiaBanView } from './components/DiaBanView.jsx';
+import { giaoThoiGian } from './lib/diaBan.js';
 import { TabBtn, OopReasonButton, FixBoVatTuModal, OopDetailModal, DmpsForm, StatCard } from './components/SupportComponents.jsx';
 import { QuotaThauCtx, grpKey, prodKey } from './components/QuotaThau.jsx';
 import { ganQuotaTheoDot, buKhaDungBvTu } from './lib/quota.js';
@@ -333,7 +334,7 @@ function AppInner({ initialAuth, onLogin }) {
   const napLaiQuota = useCallback(async () => {
     const r = await api(
       'getQuotaThau',
-      canSwitchTeam(auth.role) ? { bu: loadScope } : {},
+      { fy: FY_LABEL, ...(canSwitchTeam(auth.role) ? { bu: loadScope } : {}) },
     );
     const ds = Array.isArray(r.dots) ? r.dots : [];
     const qs = Array.isArray(r.quotas) ? r.quotas : [];
@@ -526,13 +527,11 @@ function AppInner({ initialAuth, onLogin }) {
         }
         setOopRows(oopObjs);
         rowRevsRef.current = revMap;
-        if (
-          r.config &&
-          r.config.current_month &&
-          MONTHS.includes(r.config.current_month)
-        ) {
+        setNamTaiChinh(r.fy);
+        document.title = `Kế hoạch kinh doanh ${FY_LABEL}`;
+        if (r.config && r.config.current_month) {
           setCurrentMonth(r.config.current_month);
-          setCurMonth(r.config.current_month);
+          setCurMonth(CURRENT_MONTH);
         }
         if (r.config && r.config.deadline_day != null) setDeadlineDay(r.config.deadline_day);
         epochRef.current = r.config && r.config.sale_target_epoch != null
@@ -678,20 +677,20 @@ function AppInner({ initialAuth, onLogin }) {
 
   // Ghi khai báo địa bàn (thêm/sửa). Admin/manager; PS chỉ được thêm bản mới cho
   // chính mình (tổ hợp chưa có PS khác) — backend kiểm lại.
-  // Từ 2026-08-07: backend TỰ ĐỘNG apply cho cả năm sau khi ghi xong, nên sau
-  // save cần loadData để lấy ps/mien mới của dòng kế hoạch.
+  // Backend tự áp PS vào kế hoạch (các tháng trong khoảng hiệu lực) sau khi ghi xong, nên
+  // sau save cần loadData để lấy ps/mien mới của dòng kế hoạch.
   const saveDiaBan = useCallback(
     async (rows) => {
       setDiaBanBusy(true);
       setError('');
       try {
-        const r = await api('saveDiaBan', { rows });
+        const r = await api('saveDiaBan', { rows, fy: FY_LABEL });
         const s = r.stats || {};
         const ap = s.apply || {};
         // Reload cả danh mục địa bàn lẫn kế hoạch (ps trong sale_target đã đổi).
         await Promise.all([loadDiaBan(), loadData()]);
         setNotice(
-          `Đã lưu địa bàn (thêm ${s.inserted || 0}, sửa ${s.updated || 0}) và áp dụng cả năm: ` +
+          `Đã lưu địa bàn (thêm ${s.inserted || 0}, sửa ${s.updated || 0}) và áp dụng trong khoảng hiệu lực: ` +
             `${ap.applied || 0} bản → ${ap.updated_rows || 0} dòng kế hoạch đổi PS.` +
             (ap.ambiguous
               ? ` Bỏ qua ${ap.ambiguous} tổ hợp có nhiều PS chồng lấn — cần dọn thủ công.`
@@ -708,15 +707,67 @@ function AppInner({ initialAuth, onLogin }) {
     [loadDiaBan, loadData],
   );
 
+  // Đổi PS từ một tháng: bản cũ đóng ở tháng trước đó, bản mới nối tiếp. Tháng trước mốc giữ PS cũ.
+  const chuyenDiaBan = useCallback(
+    async (rows, tuThang) => {
+      setDiaBanBusy(true);
+      setError('');
+      try {
+        const r = await api('chuyenDiaBan', { rows, tuThang });
+        const s = r.stats || {};
+        const ap = s.apply || {};
+        await Promise.all([loadDiaBan(), loadData()]);
+        setNotice(
+          `Đã đổi PS cho ${(s.tach || 0) + (s.sua || 0)} địa bàn từ ${tuThang}: ` +
+            `${ap.updated_rows || 0} dòng kế hoạch đổi PS, các tháng trước giữ nguyên.` +
+            (ap.ambiguous
+              ? ` Chưa áp ${ap.ambiguous} địa bàn vì có PS khác phụ trách cùng thời gian.`
+              : ''),
+        );
+        return true;
+      } catch (err) {
+        setError('Đổi PS thất bại, chưa địa bàn nào thay đổi: ' + diaBanErrMsg(err.message));
+        return false;
+      } finally {
+        setDiaBanBusy(false);
+      }
+    },
+    [loadDiaBan, loadData],
+  );
+  const giaHanDiaBan = useCallback(
+    async (ids, denThang) => {
+      setDiaBanBusy(true);
+      setError('');
+      try {
+        const r = await api('giaHanDiaBan', { ids, denThang });
+        const s = r.stats || {};
+        await loadDiaBan();
+        const bo = (s.bo_qua || []).length;
+        setNotice(
+          `Đã gia hạn ${s.gia_han || 0} địa bàn ` +
+            (denThang ? `đến hết ${denThang}.` : 'không thời hạn.') +
+            (bo ? ` Bỏ qua ${bo} khai báo cần xử lý riêng.` : ''),
+        );
+        return true;
+      } catch (err) {
+        setError('Gia hạn địa bàn thất bại: ' + diaBanErrMsg(err.message));
+        return false;
+      } finally {
+        setDiaBanBusy(false);
+      }
+    },
+    [loadDiaBan],
+  );
+
   // Dọn tổ hợp có nhiều PS chồng lấn theo bản đang hiệu lực tháng hiện tại.
-  // Tổ hợp có 1 PS hiệu lực tại T7 -> giữ PS đó, xoá bản khác, apply cả năm.
+  // Tổ hợp có 1 PS hiệu lực tại tháng đó -> giữ PS đó, xoá bản giao thời gian với PS này.
   // Tổ hợp ≥2 PS hiệu lực -> bỏ qua, hiện danh sách cho user tự xử.
   const dopChongLan = useCallback(async () => {
     if (
       !confirm(
-        `Dọn tổ hợp KH × ngành hàng có nhiều PS chồng lấn theo bản đang hiệu lực tháng ${CURRENT_MONTH}:\n\n` +
-          `  • Nếu chỉ 1 PS đang hiệu lực tại tháng đó → giữ PS đó, XOÁ các bản khác, ` +
-          `và ghi PS này xuống dòng kế hoạch cả năm của tổ hợp.\n` +
+        `Dọn tổ hợp KH × ngành hàng có nhiều PS phụ trách cùng lúc, theo bản đang hiệu lực tháng ${CURRENT_MONTH}:\n\n` +
+          `  • Nếu chỉ 1 PS đang hiệu lực tại tháng đó → giữ PS đó, XOÁ các bản của PS khác trùng thời gian, ` +
+          `và ghi PS này xuống kế hoạch trong khoảng hiệu lực. Bản nối tiếp (năm trước, năm sau) được giữ.\n` +
           `  • Nếu vẫn ≥2 PS hiệu lực → bỏ qua, liệt kê để bạn tự xử.\n\n` +
           `Tiếp tục?`,
       )
@@ -776,7 +827,7 @@ function AppInner({ initialAuth, onLogin }) {
     try {
       const r = await api(
         'getOop',
-        canSwitchTeam(auth.role) ? { bu: loadScope } : {},
+        { fy: FY_LABEL, ...(canSwitchTeam(auth.role) ? { bu: loadScope } : {}) },
       );
       const fld = fieldsRef.current;
       const oopArr = r.oopRows || [];
@@ -1022,7 +1073,11 @@ function AppInner({ initialAuth, onLogin }) {
         // Ghi ĐÚNG tên KH đang có trong DB (custRaw) để không tạo ra 2 cách viết cho
         // cùng 1 khách hàng — pipeline import khớp theo chuỗi này.
         const raw = custRawRef.current.get(sel.custId || sel.cust);
-        const res = await api('addProduct', raw ? { ...sel, cust: raw } : sel);
+        const res = await api('addProduct', {
+          ...sel,
+          ...(raw ? { cust: raw } : {}),
+          fy: FY_LABEL,
+        });
         const flds = fieldsRef.current;
         if (
           res &&
@@ -1096,7 +1151,7 @@ function AppInner({ initialAuth, onLogin }) {
             region: r.region || '',
           };
         });
-        const res = await api('addProducts', { items });
+        const res = await api('addProducts', { items, fy: FY_LABEL });
         const flds = fieldsRef.current;
         if (res && Array.isArray(res.rows) && Array.isArray(res.rowNums) && flds.length) {
           const objs = res.rows.map((row, i) => {
@@ -1276,6 +1331,7 @@ function AppInner({ initialAuth, onLogin }) {
       const scopePayload = canSwitchTeam(auth.role) ? { bu: loadScope } : {};
       const r = await api('getChanges', {
         sinceRev: revRef.current,
+        fy: FY_LABEL,
         ...scopePayload,
       });
       // Server tăng epoch sau ghi hàng loạt (đồng bộ thực hiện): rev của các dòng đó có
@@ -1935,10 +1991,17 @@ function AppInner({ initialAuth, onLogin }) {
     });
     return m;
   }, [regionsByPs, psDir]);
+  // Khai báo có hiệu lực trong năm đang xem: số account và gợi ý PS không tính người chỉ phụ
+  // trách năm khác.
+  const namXem = FY_LABEL;
+  const diaBanTrongNam = useMemo(() => {
+    const [dau, cuoi] = [MONTHS[0], MONTHS[MONTHS.length - 1]];
+    return namXem ? diaBan.filter((d) => giaoThoiGian(d, { tuThang: dau, denThang: cuoi })) : diaBan;
+  }, [diaBan, namXem]);
   // Địa bàn theo khách hàng → panel "Thêm khách hàng" tự điền PS/Miền đã khai báo.
   const diaBanByCust = useMemo(() => {
     const m = new Map();
-    diaBan.forEach((d) => {
+    diaBanTrongNam.forEach((d) => {
       if (d.active === false) return;
       const k = dbCustKey(d.custId, d.cust);
       if (!k) return;
@@ -1959,7 +2022,7 @@ function AppInner({ initialAuth, onLogin }) {
         },
       ]),
     );
-  }, [diaBan]);
+  }, [diaBanTrongNam]);
   // Nguồn KH cho panel thêm SP: ưu tiên dm_khach_hang (getCustomers); nếu backend chưa
   // deploy action này thì tạm fallback về danh sách KH suy ra từ dữ liệu hiện có.
   const custSource = useMemo(() => {
@@ -2423,7 +2486,7 @@ function AppInner({ initialAuth, onLogin }) {
   const accountsAssigned = useMemo(() => {
     const q = deaccent(search.trim());
     const set = new Set();
-    for (const d of diaBan) {
+    for (const d of diaBanTrongNam) {
       if (viewBu && viewBu !== 'test' && d.bu && d.bu !== viewBu) continue;
       const ps = d.ps;
       const mien = mienByPs.get(ps) || d.mien || '';
@@ -2446,7 +2509,7 @@ function AppInner({ initialAuth, onLogin }) {
     }
     return set.size;
   }, [
-    diaBan,
+    diaBanTrongNam,
     mienByPs,
     viewBu,
     regionFilter,
@@ -2460,7 +2523,7 @@ function AppInner({ initialAuth, onLogin }) {
     const planKeys = new Set(tree.map((c) => dbCustKey(c.custId, c.customer)));
     const q = deaccent(search.trim());
     const map = new Map();
-    for (const d of diaBan) {
+    for (const d of diaBanTrongNam) {
       if (viewBu && viewBu !== 'test' && d.bu && d.bu !== viewBu) continue;
       const ps = d.ps;
       const mien = mienByPs.get(ps) || d.mien || '';
@@ -2502,7 +2565,7 @@ function AppInner({ initialAuth, onLogin }) {
       .sort((a, b) => (a.cust || '').localeCompare(b.cust || ''));
   }, [
     tree,
-    diaBan,
+    diaBanTrongNam,
     mienByPs,
     viewBu,
     regionFilter,
@@ -3141,6 +3204,8 @@ function AppInner({ initialAuth, onLogin }) {
             groupFilter={groupFilter}
             custFilter={custFilter}
             onSave={saveDiaBan}
+            onChuyen={chuyenDiaBan}
+            onGiaHan={giaHanDiaBan}
             onDelete={deleteDiaBan}
             onDopChongLan={dopChongLan}
             busy={diaBanBusy}
@@ -3183,7 +3248,7 @@ function AppInner({ initialAuth, onLogin }) {
                     if (!rows.length) return;
                     if (
                       !confirm(
-                        `Khai báo ${rows.length} bản địa bàn theo hoá đơn (tổ hợp KH × ngành hàng × PS chưa có địa bàn).\n\nSau khi lưu, kế hoạch tự apply cả năm cho các tổ hợp không chồng lấn.`,
+                        `Khai báo ${rows.length} bản địa bàn theo hoá đơn (tổ hợp KH × ngành hàng × PS chưa có địa bàn).\n\nSau khi lưu, PS được ghi vào kế hoạch trong khoảng hiệu lực, trừ tổ hợp chồng lấn.`,
                       )
                     )
                       return;

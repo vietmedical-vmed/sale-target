@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef, useContext, useCallback } from 'react';
 import { ChevronDown, ChevronRight, Trash2, Clock } from './icons.jsx';
-import { CURRENT_MONTH, MASK_MONEY, MONTHS, MONTH_LABELS, isYtdMonth, duKienThang, HIEN_HET_HIEU_LUC, isKhUpdateLocked } from '../config/constants.js';
+import { CURRENT_MONTH, MASK_MONEY, MONTHS, NHAN_KD_DM, MONTH_LABELS, isYtdMonth, duKienThang, HIEN_HET_HIEU_LUC, isKhUpdateLocked } from '../config/constants.js';
 import { fmtInt, fmtTy3, moneyTy3 } from '../lib/format.js';
 import { EditableCell, PriceCell } from './EditableCell.jsx';
 import { QuotaThauCtx, DotThauPanel, QuotaThauModal, QuotaCell, prodKey, grpKey } from './QuotaThau.jsx';
@@ -928,7 +928,7 @@ export const ProductGroupSection = React.memo(function ProductGroupSection({
                       width: 110,
                     }}
                   >
-                    Khả dụng FY26
+                    {NHAN_KD_DM}
                   </th>
                   <th
                     colSpan={showBasePlan ? 12 : 1}
