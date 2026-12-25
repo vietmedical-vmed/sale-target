@@ -1,7 +1,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
 import type { Session } from "../_shared/auth.ts";
 import { json } from "../_shared/cors.ts";
-import { COL, FIELDS, PAGE, CONCURRENCY, onlyMonths } from "./config.ts";
+import { COL, DEMO_BU, FIELDS, PAGE, CONCURRENCY, onlyMonths } from "./config.ts";
 import { chonNam, NAM_MAC_DINH, type NamTaiChinh } from "./nam.ts";
 import { applyScope, readScopeParams, parseGroups, mienScope, scopeParams } from "./scope.ts";
 
@@ -370,16 +370,52 @@ export async function mienForPs(db: ReturnType<typeof createClient>, psName: str
   return list.length === 1 ? list[0] as string : null;
 }
 
-// Năm tài chính của request (payload.fy, không gửi = năm đang chạy). Chỉ lỗi "chưa có bảng"
-// mới rơi về mặc định; lỗi khác phải báo ra, nếu không một lần DB chập chờn sẽ âm thầm trả
-// hoặc ghi dữ liệu của năm cũ.
+// Các năm tài chính đang có. Chỉ lỗi "chưa có bảng" mới rơi về mặc định; lỗi khác phải báo ra,
+// nếu không một lần DB chập chờn sẽ âm thầm trả hoặc ghi dữ liệu của năm cũ.
+export async function dsNam(db: ReturnType<typeof createClient>): Promise<NamTaiChinh[]> {
+  const { data, error } = await db.schema("shared").from("nam_tai_chinh").select("*").order("fy");
+  if (error && error.code !== "PGRST205" && error.code !== "42P01") throw new Error(error.message);
+  return error ? NAM_MAC_DINH : (data || []) as NamTaiChinh[];
+}
+
+// Năm hiện cho người dùng chọn. Năm đang lập mới chỉ có dữ liệu TEST (admin chạy thử) thì ẩn với
+// người của team thật.
+export async function namHienThi(
+  db: ReturnType<typeof createClient>, sess: Session, ds: NamTaiChinh[],
+): Promise<NamTaiChinh[]> {
+  if (sess.r === "admin" || sess.b === DEMO_BU) return ds;
+  const co = await Promise.all(ds.map(async (n) => {
+    if (n.trang_thai !== "dang_lap") return true;
+    const { data, error } = await db.schema("shared").from("sale_target").select("id")
+      .eq("nam_tai_chinh", n.fy).neq("bu", DEMO_BU).limit(1);
+    if (error) throw new Error(error.message);
+    return (data || []).length > 0;
+  }));
+  return ds.filter((_, i) => co[i]);
+}
+
+// Đọc các dòng sale_target theo id, chia lô: một lượt lưu có thể quá 1.000 dòng (12 tháng × nhiều
+// sản phẩm), vượt giới hạn số dòng trả về của PostgREST.
+export async function docDongTheoId(
+  db: ReturnType<typeof createClient>, ids: number[], cols: string,
+): Promise<Map<number, Record<string, unknown>>> {
+  const lo: number[][] = [];
+  for (let i = 0; i < ids.length; i += 500) lo.push(ids.slice(i, i + 500));
+  const out = new Map<number, Record<string, unknown>>();
+  await Promise.all(lo.map(async (l) => {
+    const { data, error } = await db.schema("shared").from("sale_target").select(cols).in("id", l);
+    if (error) throw new Error(error.message);
+    for (const r of (data || []) as Record<string, unknown>[]) out.set(r.id as number, r);
+  }));
+  return out;
+}
+
+// Năm tài chính của request (payload.fy, không gửi = năm đang chạy).
 export async function namCuaRequest(
   db: ReturnType<typeof createClient>,
   payload: Record<string, unknown> = {},
 ): Promise<string | null> {
-  const { data, error } = await db.schema("shared").from("nam_tai_chinh").select("fy, trang_thai");
-  if (error && error.code !== "PGRST205" && error.code !== "42P01") throw new Error(error.message);
-  return chonNam(payload && payload.fy, error ? NAM_MAC_DINH : (data || []) as NamTaiChinh[]);
+  return chonNam(payload && payload.fy, await dsNam(db));
 }
 
 export async function fetchAll(

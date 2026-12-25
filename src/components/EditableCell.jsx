@@ -10,6 +10,7 @@ export const EditableCell = React.memo(function EditableCell({
   width = 64,
   type = 'int',
   bg = '',
+  lyDoKhoa = 'Tháng đã qua — không sửa được',
 }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
@@ -34,7 +35,7 @@ export const EditableCell = React.memo(function EditableCell({
           width,
           minWidth: width,
         }}
-        title="Tháng đã qua — không sửa được"
+        title={lyDoKhoa}
       >
         {display}
       </td>

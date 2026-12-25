@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { Check, Loader2, Plus, RefreshCw, Search, Settings, Trash2, XIcon } from './icons.jsx';
-import { CURRENT_MONTH, FY_LABEL, MONTHS, MONTH_LABELS, thangCuaNam } from '../config/constants.js';
+import { CURRENT_MONTH, FY_LABEL, MONTHS, MONTH_LABELS, NAM_DANG_LAP, thangCuaNam } from '../config/constants.js';
 import { fmtInt } from '../lib/format.js';
 import { custLabel, deaccent, inSel } from '../lib/text.js';
 import {
@@ -12,6 +12,7 @@ import { CustomerPicker } from './CustomerPicker.jsx';
 import { DiaBanCay } from './DiaBanCay.jsx';
 import { DiaBanChiTiet } from './DiaBanChiTiet.jsx';
 import { GiaHanDiaBan, namSau } from './GiaHanDiaBan.jsx';
+import { LapKeHoachNam } from './LapKeHoachNam.jsx';
 import { HoaDonLoaiTruButton } from './HoaDonLoaiTru.jsx';
 import { KhTruSoButton } from './KhTruSo.jsx';
 
@@ -87,6 +88,9 @@ export function DiaBanView({
   curMonth,
   isAdmin,
   onMonthChange,
+  nams = [],
+  onLapNam,
+  onChuyenNam,
   // Nút "Đối chiếu thực hiện" do app dựng sẵn (cần oopRows + handler ở app), đặt
   // căn phải trong thẻ Cấu hình hệ thống.
   oopAction,
@@ -112,6 +116,7 @@ export function DiaBanView({
   const [edits, setEdits] = useState({}); // { id: ps } — PS đã đổi, chưa lưu
   const [doiTu, setDoiTu] = useState(''); // '' = cả khoảng hiệu lực, 'YYYY-MM' = từ tháng đó
   const [giaHanOpen, setGiaHanOpen] = useState(false);
+  const [lapNamOpen, setLapNamOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState(''); // '' | 'ok' | 'diff' | 'noplan' | 'missing'
   const [sapXep, setSapXep] = useState('ten'); // 'ten' | 'dt'
@@ -731,7 +736,8 @@ export function DiaBanView({
                 <select
                   value={curMonth || ''}
                   onChange={(e) => handleMonthChange(e.target.value)}
-                  disabled={savingMonth}
+                  disabled={savingMonth || NAM_DANG_LAP}
+                  title={NAM_DANG_LAP ? 'Chuyển về năm đang chạy để đổi tháng hiện tại' : undefined}
                   className="px-2 py-1 text-[13px] font-medium border border-slate-200 rounded-md outline-none focus:border-emerald-400 focus:ring-2 focus:ring-emerald-100 disabled:opacity-50"
                 >
                   {curMonth && !MONTHS.includes(curMonth) && (
@@ -792,6 +798,23 @@ export function DiaBanView({
                   onDone={() => {
                     if (!syncing) runSync();
                   }}
+                />
+              </div>
+              <div className="flex items-center gap-2 border-l border-slate-200 pl-6">
+                <button
+                  type="button"
+                  onClick={() => setLapNamOpen(true)}
+                  className="px-3 py-1.5 text-[13px] font-medium border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 rounded-md"
+                >
+                  Kế hoạch năm sau
+                </button>
+                <LapKeHoachNam
+                  open={lapNamOpen}
+                  onClose={() => setLapNamOpen(false)}
+                  nams={nams}
+                  laTest={viewBu === 'test'}
+                  onXong={onLapNam}
+                  onChuyen={onChuyenNam}
                 />
               </div>
               {oopAction && <div className="ml-auto">{oopAction}</div>}

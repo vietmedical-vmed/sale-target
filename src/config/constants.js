@@ -16,10 +16,13 @@ export let FY_LABEL = 'FY26';
 export let MONTHS = thangCuaNam(FY_LABEL);
 // Cột khả dụng định mức (quota định mức − TH YTD).
 export let NHAN_KD_DM = `Khả dụng ${FY_LABEL}`;
+// Năm đang xem còn ở bước lập kế hoạch: nhập SL đầu năm, chưa dùng SL KH update (server chặn cùng luật).
+export let NAM_DANG_LAP = false;
 // Mã năm sai / trống: giữ nguyên năm đang xem.
-export function setNamTaiChinh(fy) {
+export function setNamTaiChinh(fy, trangThai) {
   const thang = thangCuaNam(fy);
   if (!thang) return;
+  NAM_DANG_LAP = trangThai === 'dang_lap';
   FY_LABEL = fy;
   MONTHS = thang;
   NHAN_KD_DM = `Khả dụng ${fy}`;

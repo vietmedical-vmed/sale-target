@@ -354,7 +354,13 @@ Cờ phụ: dồn cuối năm (tốc độ cần > 1,3 × tốc độ TH YTD); �
 
 1. **Một sản phẩm có thể có nhiều dòng** nếu đơn giá khác nhau; không dedup.
 2. **Thực hiện khớp theo PS**: một KH có thể do nhiều PS phụ trách; hoá đơn xuất theo lô đứng tên 1 PS được chia lại theo phiếu SV / số tiền / tỷ lệ tạm (§5.3).
-3. **Năm tài chính**: tháng 04 năm nay → tháng 03 năm sau. App chỉ tải 12 tháng của một năm; năm đang chạy lấy từ bảng `shared.nam_tai_chinh` (chưa có bảng thì là FY26).
+3. **Năm tài chính**: tháng 04 năm nay → tháng 03 năm sau. App chỉ tải 12 tháng của một năm; năm đang chạy lấy từ bảng `shared.nam_tai_chinh` (chưa có bảng thì là FY26). Có từ hai năm thì đầu trang hiện ô chọn năm; bản nháp lưu riêng theo năm, phải lưu hoặc huỷ nháp trước khi đổi năm.
+   - `dang_lap`: mọi vai trò sửa được đều nhập **SL đầu năm** trong phạm vi của mình, tới khi admin khoá team (`bu_da_khoa`); sau đó chỉ manager và admin. Chưa nhập SL KH update.
+   - `dang_chay`: SL đầu năm chỉ manager và admin sửa; sale nhập SL KH update.
+   - `da_khoa`: `updateCells` từ chối mọi vai trò. Đồng bộ thực hiện vẫn ghi được, nên hoá đơn về muộn vẫn vào đúng năm cũ.
+   - **Chuyển năm** (admin, cùng màn hình "Kế hoạch năm sau"; `chuyen_sang_nam_moi`): app không tự chuyển. Chỉ chuyển được từ ngày 01/04 (giờ VN), sau bước kiểm tra. Một transaction: tháng hiện tại = tháng 4 năm mới, tính lại thầu cũ theo số bán thật, năm cũ thành `da_khoa`, năm mới thành `dang_chay`. Trong tháng 4 vẫn tính lại được thầu cũ khi hoá đơn tháng 3 về muộn; sau đó thì không.
+   - **Lập năm sau** (admin, tab Cấu hình địa bàn → "Kế hoạch năm sau"; `lap_ke_hoach_nam_moi`): chép KH × sản phẩm của tháng cuối năm, SL đầu năm = 0, giữ đơn giá tháng cuối (CTTM & CTUT theo danh mục), PS theo địa bàn hiệu lực ở tháng 4 (thiếu hoặc chồng lấn thì giữ PS cũ), không lấy sản phẩm ngoài kế hoạch. Chạy lại chỉ thêm sản phẩm chưa có. Chạy khi đang xem TEST thì chỉ tạo cho TEST; năm chỉ có dữ liệu TEST thì ẩn với team thật.
+   - **Thầu cũ của năm sau** (`chuyen_thau_cu_sang_nam`): quota còn hiệu lực − đã bán − kế hoạch tới hết năm, chia theo đợt hết hạn sớm nhất trước. Đợt giữ đúng tháng hết hạn, thành quota 1.4 của năm sau; đợt có tháng thầu từ tháng 4 năm sau giữ nguyên loại. Chạy lại thay phần đã chuyển, trừ nhóm có người sửa tay. Năm cũ không đổi.
 4. **Chỉ cột trong `EDITABLE` / `MANAGER_EDITABLE` / `ADMIN_EDITABLE`** được sửa qua `updateCells`; RPC `update_sale_target_cells` từ chối mọi cột khác, kể cả cột quota.
 5. **Khoá sau hạn chót** cho non-admin (§4.2).
 6. **Sản phẩm mới** gắn `bu` của người tạo, SL đầu năm = 0, SL thực hiện = 0.
@@ -439,7 +445,7 @@ Nguồn ngoài   : script Python ngoài repo nạp hoá đơn, phiếu SV, số 
 - **Lịch sử migration lệch DB:** một số migration 09/11–19/11 áp bằng `db query` chưa `migration repair`; chạy `db push` trước khi đồng bộ sẽ chạy lại chúng.
 - **Dữ liệu hợp đồng chưa đủ:** chỉ ~24% dòng HĐ map được mã SP; Medtronic DHM/DMĐ không có HĐ. Đối chiếu quota ↔ HĐ có thể báo lệch giả.
 - **CORS `*`** + `--no-verify-jwt`: an toàn dựa hoàn toàn vào token HMAC; cần bảo vệ `SESSION_SECRET`.
-- **FY27:** app và API đã đọc năm từ `shared.nam_tai_chinh`. Còn lại trước khi lập FY27: ô chọn năm + sao chép kế hoạch, các hàm quota / cron có mặc định `FY26`, địa bàn hết hạn 03/2027.
+- **FY27:** app và API đã đọc năm từ `shared.nam_tai_chinh`. Đã có ô chọn năm và công cụ lập năm sau. Còn lại trước 04/2027: các hàm quota / cron có mặc định `FY26`, bản chụp kế hoạch, địa bàn hết hạn 03/2027.
 
 ### 12.2 Giả định
 - Hoá đơn, phiếu SV, số tiền chia được nạp đúng và đủ bởi script ngoài repo; admin chạy đồng bộ sau mỗi lần nạp.
@@ -479,5 +485,6 @@ Nguồn ngoài   : script Python ngoài repo nạp hoá đơn, phiếu SV, số 
 - **Bản chụp:** `getChotKy` · `chotKeHoach` · `xoaChotKy` · `soSanhChot`
 - **Lịch sử:** `getAuditNhom` · `getAuditChiTiet` · `getAuditDeadline` · `getLichSuSanPham` · `getAuditLog` (giữ cho frontend cũ)
 - **Cấu hình:** `setAppConfig`
+- **Năm sau (admin):** `lapKeHoachNam` · `tinhLaiThauCu` · `khoaSlDauNam` · `chuyenNam`
 
 ---

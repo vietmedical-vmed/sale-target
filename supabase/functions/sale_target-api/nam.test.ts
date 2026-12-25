@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { thangCuaNam, chonNam, NAM_MAC_DINH } from "./nam.ts";
+import { thangCuaNam, chonNam, loiSuaTheoNam, NAM_MAC_DINH } from "./nam.ts";
 import { onlyMonths } from "./config.ts";
 
 describe("thangCuaNam", () => {
@@ -48,5 +48,36 @@ describe("onlyMonths", () => {
     };
     onlyMonths(q, thangCuaNam("FY27"));
     expect(calls).toEqual([["gte", "thang_ke_hoach", "2027-04"], ["lte", "thang_ke_hoach", "2028-03"]]);
+  });
+});
+
+describe("loiSuaTheoNam", () => {
+  const chay = { fy: "FY26", trang_thai: "dang_chay" };
+  const lap = { fy: "FY27", trang_thai: "dang_lap", bu_da_khoa: ["cttm"] };
+  const khoa = { fy: "FY25", trang_thai: "da_khoa" };
+
+  it("opens the start-of-year quantity to sales only while the year is being drafted", () => {
+    for (const r of ["ps", "area_manager"]) {
+      expect(loiSuaTheoNam(r, ["rev"], "chcs", lap)).toBeNull();
+      expect(loiSuaTheoNam(r, ["rev"], "chcs", chay)).toMatch("Chỉ quản lý");
+      expect(loiSuaTheoNam(r, ["rev"], "chcs", undefined)).toMatch("Chỉ quản lý");
+    }
+  });
+
+  it("keeps a locked team open for managers and admins only", () => {
+    expect(loiSuaTheoNam("ps", ["rev"], "cttm", lap)).toMatch("đã khoá");
+    expect(loiSuaTheoNam("manager", ["rev"], "cttm", lap)).toBeNull();
+    expect(loiSuaTheoNam("admin", ["rev", "dt"], "cttm", lap)).toBeNull();
+  });
+
+  it("refuses the updated plan while drafting and everything once the year is closed", () => {
+    expect(loiSuaTheoNam("admin", ["revUpd"], "chcs", lap)).toMatch("đang lập");
+    expect(loiSuaTheoNam("ps", ["revUpd"], "chcs", chay)).toBeNull();
+    expect(loiSuaTheoNam("ps", ["price"], "cttm", lap)).toBeNull();
+    expect(loiSuaTheoNam("admin", ["price"], "chcs", khoa)).toMatch("chỉ xem");
+  });
+
+  it("works before the lock column exists", () => {
+    expect(loiSuaTheoNam("ps", ["rev"], "chcs", { fy: "FY27", trang_thai: "dang_lap" })).toBeNull();
   });
 });

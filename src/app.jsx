@@ -28,7 +28,7 @@ import { AuditLogView } from './components/AuditLogView.jsx';
 import { KiemTraThauView } from './components/KiemTraThauView.jsx';
 import { SoSanhGiaView } from './components/SoSanhGiaView.jsx';
 import { SoSanhKeHoachView } from './components/SoSanhKeHoachView.jsx';
-import { TeamSummaryBar } from './components/TeamBar.jsx';
+import { ChonNam, TeamSummaryBar } from './components/TeamBar.jsx';
 import { AccountBar, ThYtdBar, GroupRankCard } from './components/StatBars.jsx';
 import { WaterfallChart } from './components/Charts.jsx';
 import { useStickyBars, DetailScrollBox } from './hooks/useLayout.jsx';
@@ -195,6 +195,8 @@ export function App() {
   return <AppInner key={mount.key} initialAuth={mount.auth} onLogin={onLogin} />;
 }
 
+const NAM_KEY = 'sp_nam';
+
 function AppInner({ initialAuth, onLogin }) {
   const [authed, setAuthed] = useState(false);
   const [auth, setAuth] = useState({
@@ -209,6 +211,11 @@ function AppInner({ initialAuth, onLogin }) {
   // loadScope = phạm vi gọi API: 'test' khi xem TEST, '' khi xem team thật hoặc tất cả.
   // Chuyển giữa các team thật (CHCS/CTTM/THNK/Tất cả) = instant (client-side), không reload.
   const loadScope = viewBu === 'test' ? 'test' : '';
+  // Năm người dùng chọn ('' = năm đang chạy, server quyết định), nhớ trong phiên để tải lại trang
+  // vẫn ở năm đó. namXem / nams = năm đang hiện và danh sách năm, theo lần tải dữ liệu gần nhất.
+  const [namChon, setNamChon] = useState(() => sessionStorage.getItem(NAM_KEY) || '');
+  const [namXem, setNamXem] = useState(FY_LABEL);
+  const [nams, setNams] = useState([]);
   useEffect(() => {
     window.__app_auth = auth;
   }, [auth]);
@@ -292,12 +299,16 @@ function AppInner({ initialAuth, onLogin }) {
   setAliasMap(aliasByCustId);
   // Sửa số liệu: admin, ps, manager, area_manager (server chốt lại phạm vi ghi của
   // từng role). Xoá dòng / cấu hình địa bàn vẫn chỉ admin -> dùng isAdmin.
-  const canEdit = ['admin', 'ps', 'manager', 'area_manager'].includes(
-    auth.role,
-  );
+  const ttNam = nams.find((n) => n.fy === namXem);
+  const dangLap = ttNam?.trang_thai === 'dang_lap';
+  const canEdit =
+    ['admin', 'ps', 'manager', 'area_manager'].includes(auth.role) && ttNam?.trang_thai !== 'da_khoa';
   const isAdmin = auth.role === 'admin';
-  // SL kế hoạch đầu năm: admin + manager (server chốt phạm vi nhóm SP của manager).
-  const canEditBasePlan = isAdmin || auth.role === 'manager';
+  // SL kế hoạch đầu năm: admin + manager (server chốt phạm vi nhóm SP của manager). Năm đang lập thì
+  // mọi vai trò sửa được đều nhập, tới khi admin khoá team.
+  const teamDaKhoa = dangLap && (ttNam.bu_da_khoa || []).includes(auth.bu);
+  const canEditBasePlan =
+    canEdit && (isAdmin || auth.role === 'manager' || (dangLap && !teamDaKhoa));
   // --- Đợt thầu & quota thầu -------------------------------------------------
   // Hai bảng mới là nguồn CHUẨN cho quota, nhưng các cột quota cũ trên sale_target
   // vẫn được ghi đè bằng số tổng sau mỗi lần lưu: hai màn tổng hợp và các report
@@ -463,7 +474,10 @@ function AppInner({ initialAuth, onLogin }) {
         // admin/manager: gửi kèm loadScope ('' = tất cả team thật, 'test' = chỉ test)
         const r = await api(
           'getData',
-          canSwitchTeam(auth.role) ? { bu: loadScope } : {},
+          {
+            ...(canSwitchTeam(auth.role) ? { bu: loadScope } : {}),
+            ...(namChon ? { fy: namChon } : {}),
+          },
         );
         const fields = r.fields || [];
         setFields(fields);
@@ -527,7 +541,13 @@ function AppInner({ initialAuth, onLogin }) {
         }
         setOopRows(oopObjs);
         rowRevsRef.current = revMap;
-        setNamTaiChinh(r.fy);
+        // API bản cũ chưa trả nams: coi như chỉ có năm đang chạy.
+        const dsNam = Array.isArray(r.nams) ? r.nams : [{ fy: r.fy || FY_LABEL, trang_thai: 'dang_chay' }];
+        const tt = dsNam.find((n) => n.fy === r.fy)?.trang_thai;
+        setNamTaiChinh(r.fy, tt);
+        setNams(dsNam);
+        setNamXem(FY_LABEL);
+        if (isInitial && tt === 'dang_lap') setShowBasePlan(true);
         document.title = `Kế hoạch kinh doanh ${FY_LABEL}`;
         if (r.config && r.config.current_month) {
           setCurrentMonth(r.config.current_month);
@@ -551,12 +571,18 @@ function AppInner({ initialAuth, onLogin }) {
             ho_ten: r.ho_ten || r.hoTen || '',
           });
       } catch (err) {
+        // Năm đã nhớ không còn (bị xoá, hoặc ẩn với tài khoản này): về năm đang chạy, effect tải lại.
+        if (namChon && err.message === 'nam_khong_ton_tai') {
+          sessionStorage.removeItem(NAM_KEY);
+          setNamChon('');
+          return;
+        }
         setError('Không tải được dữ liệu: ' + err.message);
       }
       setInitialLoading(false);
       setRefreshing(false);
     },
-    [auth.role, loadScope],
+    [auth.role, loadScope, namChon],
   );
   useEffect(() => {
     if (authed) loadData(true);
@@ -1200,19 +1226,22 @@ function AppInner({ initialAuth, onLogin }) {
   }, [drafts]);
 
   // Persist drafts vào localStorage để không mất khi reload/token hết hạn.
-  const draftStorageKey = 'sp_drafts_' + (auth.username || '');
+  // Mỗi năm một khoá: nháp của năm cũ không được đưa vào năm mới sau khi chuyển năm.
+  const draftStorageKey = 'sp_drafts_' + (auth.username || '') + '_' + namXem;
+  const [draftRestored, setDraftRestored] = useState(''); // khoá đã hỏi khôi phục
   useEffect(() => {
+    // Chưa hỏi khôi phục thì chưa được xoá bản nháp của phiên trước.
+    if (draftCount === 0 && draftRestored !== draftStorageKey) return;
     try {
       if (draftCount > 0)
         localStorage.setItem(draftStorageKey, JSON.stringify(drafts));
       else localStorage.removeItem(draftStorageKey);
     } catch {}
-  }, [drafts, draftCount, draftStorageKey]);
-  // Khôi phục drafts khi vừa tải xong dữ liệu lần đầu.
-  const [draftRestored, setDraftRestored] = useState(false);
+  }, [drafts, draftCount, draftStorageKey, draftRestored]);
+  // Khôi phục drafts khi vừa tải xong dữ liệu lần đầu của mỗi năm.
   useEffect(() => {
-    if (draftRestored || initialLoading || !authed) return;
-    setDraftRestored(true);
+    if (draftRestored === draftStorageKey || initialLoading || !authed || !nams.length) return;
+    setDraftRestored(draftStorageKey);
     try {
       const raw = localStorage.getItem(draftStorageKey);
       if (!raw) return;
@@ -1231,7 +1260,7 @@ function AppInner({ initialAuth, onLogin }) {
     } catch {
       localStorage.removeItem(draftStorageKey);
     }
-  }, [initialLoading, authed, draftRestored, draftStorageKey]);
+  }, [initialLoading, authed, nams, draftRestored, draftStorageKey]);
 
   // Poll phát hiện dữ liệu thay đổi từ user khác (45s/lần) + version web app mới.
   const revRef = useRef(0);
@@ -1993,7 +2022,6 @@ function AppInner({ initialAuth, onLogin }) {
   }, [regionsByPs, psDir]);
   // Khai báo có hiệu lực trong năm đang xem: số account và gợi ý PS không tính người chỉ phụ
   // trách năm khác.
-  const namXem = FY_LABEL;
   const diaBanTrongNam = useMemo(() => {
     const [dau, cuoi] = [MONTHS[0], MONTHS[MONTHS.length - 1]];
     return namXem ? diaBan.filter((d) => giaoThoiGian(d, { tuThang: dau, denThang: cuoi })) : diaBan;
@@ -2640,6 +2668,25 @@ function AppInner({ initialAuth, onLogin }) {
     a.download = `ke-hoach_${psFilter.length === 0 ? 'all' : psFilter.length === 1 ? psFilter[0].replace(/\s/g, '-') : psFilter.length + 'ps'}_${new Date().toISOString().slice(0, 10)}.csv`;
     a.click();
   };
+  const doiNam = (fy) => {
+    if (draftCount > 0) {
+      setError(`Còn ${draftCount} thay đổi chưa lưu ở ${namXem}. Lưu hoặc huỷ trước khi đổi năm.`);
+      return;
+    }
+    const tt = nams.find((n) => n.fy === fy)?.trang_thai;
+    // Năm đang chạy: không ghi nhớ mã năm, để khi admin chuyển năm thì tự theo năm mới.
+    if (tt === 'dang_chay') sessionStorage.removeItem(NAM_KEY);
+    else sessionStorage.setItem(NAM_KEY, fy);
+    setShowBasePlan(tt === 'dang_lap');
+    setNamChon(tt === 'dang_chay' ? '' : fy);
+  };
+  const veNamDangChay = async (fy) => {
+    setNotice(`Đã chuyển sang ${fy}. Mọi người mở app sẽ vào ${fy}.`);
+    sessionStorage.removeItem(NAM_KEY);
+    setShowBasePlan(false);
+    if (namChon) setNamChon('');
+    else await loadData();
+  };
   const logout = () => {
     if (
       draftCount > 0 &&
@@ -2647,6 +2694,8 @@ function AppInner({ initialAuth, onLogin }) {
     )
       return;
     sessionStorage.removeItem(TOK_KEY);
+    sessionStorage.removeItem(NAM_KEY);
+    setNamChon('');
     setAuthed(false);
     setRows([]);
     setOopRows([]);
@@ -2706,6 +2755,7 @@ function AppInner({ initialAuth, onLogin }) {
                   </span>
                 </div>
               </div>
+              <ChonNam nams={nams} value={namXem} onChange={doiNam} />
             </div>
             <div className="flex flex-col items-end gap-2">
               <div className="text-[9px] text-slate-400 italic text-right">
@@ -3013,6 +3063,15 @@ function AppInner({ initialAuth, onLogin }) {
               </button>
             </div>
           )}
+          {dangLap && (
+            <div className="px-6 py-1.5 bg-amber-50 border-t border-amber-200 text-[12px] text-amber-900">
+              {canEditBasePlan
+                ? `${namXem} đang lập kế hoạch: nhập vào cột SL Kế hoạch đầu năm. Cột SL KH update dùng khi năm bắt đầu chạy.`
+                : teamDaKhoa && canEdit
+                  ? `${namXem} đang lập kế hoạch. Team đã khoá nhập, liên hệ quản lý nếu cần sửa.`
+                  : `${namXem} đang lập kế hoạch, số liệu chưa chốt.`}
+            </div>
+          )}
           {refreshing && (
             <div className="px-6 py-1.5 bg-blue-50 border-t border-blue-200 text-[12px] text-blue-700 flex items-center gap-2">
               <Loader2 size={12} className="animate-spin" />
@@ -3265,6 +3324,9 @@ function AppInner({ initialAuth, onLogin }) {
               )
             }
             isAdmin={isAdmin}
+            nams={nams}
+            onLapNam={() => loadData()}
+            onChuyenNam={veNamDangChay}
             onMonthChange={async (mo) => {
               try {
                 await api('setAppConfig', { key: 'current_month', value: mo });
@@ -3371,7 +3433,7 @@ function AppInner({ initialAuth, onLogin }) {
                         onDeleteCustomer={deleteCustomer}
                         conflicts={conflicts}
                         onResolveConflict={resolveConflict}
-                        onEnsureMonthRow={ensureMonthRow}
+                        onEnsureMonthRow={isAdmin || auth.role === 'manager' ? ensureMonthRow : undefined}
                         oop={oopOf(c, tk)}
                         oopActions={oopActions}
                       />

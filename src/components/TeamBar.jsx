@@ -3,6 +3,26 @@ import { ChevronDown } from './icons.jsx';
 import { TEAMS, TEAM_ALL, FY_LABEL, MONTHS, CURRENT_MONTH, duKienThang } from '../config/constants.js';
 import { moneyTy3 } from '../lib/format.js';
 
+// Ô chọn năm tài chính ở đầu trang; chỉ hiện khi có từ hai năm.
+const NHAN_NAM = { dang_lap: ' · đang lập', da_khoa: ' · đã khoá' };
+export function ChonNam({ nams, value, onChange }) {
+  if (!nams || nams.length < 2) return null;
+  return (
+    <select
+      aria-label="Năm kế hoạch"
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      className="px-2 py-1 text-[13px] font-semibold text-slate-800 border border-slate-300 rounded-md bg-white outline-none focus:border-emerald-400 focus:ring-2 focus:ring-emerald-100"
+    >
+      {nams.map((n) => (
+        <option key={n.fy} value={n.fy}>
+          {n.fy + (NHAN_NAM[n.trang_thai] || '')}
+        </option>
+      ))}
+    </select>
+  );
+}
+
 export function TeamSwitcher({ value, onChange }) {
   const [open, setOpen] = useState(false);
   const boxRef = useRef(null);

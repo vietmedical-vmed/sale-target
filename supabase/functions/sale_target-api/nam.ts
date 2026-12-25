@@ -1,7 +1,9 @@
 // Năm tài chính: FYyy = tháng 4 năm yy → tháng 3 năm sau. Năm nào có và năm nào đang chạy
 // nằm ở bảng shared.nam_tai_chinh, không viết cứng trong mã. File này là logic thuần (không
 // gọi Deno API / DB) để test bằng vitest.
-export type NamTaiChinh = { fy: string; trang_thai: string };
+// trang_thai: dang_lap (đang nhập SL đầu năm) → dang_chay → da_khoa (chỉ xem).
+// bu_da_khoa: team admin đã khoá nhập SL đầu năm, chỉ có nghĩa khi dang_lap.
+export type NamTaiChinh = { fy: string; trang_thai: string; bu_da_khoa?: string[] };
 
 // Database chưa chạy migration nam_tai_chinh: giữ đúng hành vi cũ (chỉ có FY26).
 export const NAM_MAC_DINH: NamTaiChinh[] = [{ fy: "FY26", trang_thai: "dang_chay" }];
@@ -26,4 +28,24 @@ export function chonNam(xin: unknown, ds: NamTaiChinh[]): string | null {
     return laMaNam(xin) && ds.some((n) => n.fy === xin) ? xin : null;
   }
   return ds.find((n) => n.trang_thai === "dang_chay")?.fy ?? null;
+}
+
+// Lý do không được sửa một dòng kế hoạch, null = được. `nam` là năm của DÒNG (không phải năm
+// client đang xem); khoa = các trường đang sửa. Phạm vi PS / nhóm SP kiểm riêng ở RPC.
+export function loiSuaTheoNam(
+  role: string, khoa: Iterable<string>, bu: string, nam: NamTaiChinh | undefined,
+): string | null {
+  const co = new Set(khoa);
+  if (nam?.trang_thai === "da_khoa") return `Kế hoạch ${nam.fy} đã khoá, chỉ xem được.`;
+  const dangLap = nam?.trang_thai === "dang_lap";
+  if (co.has("revUpd") && dangLap) {
+    return `${nam!.fy} đang lập kế hoạch: nhập vào SL kế hoạch đầu năm, chưa dùng SL KH update.`;
+  }
+  if (co.has("rev") && role !== "admin" && role !== "manager") {
+    if (!dangLap) return "Chỉ quản lý và admin sửa được SL kế hoạch đầu năm.";
+    if ((nam!.bu_da_khoa || []).includes(bu)) {
+      return `SL kế hoạch đầu năm ${nam!.fy} của team đã khoá. Liên hệ quản lý hoặc admin nếu cần điều chỉnh.`;
+    }
+  }
+  return null;
 }

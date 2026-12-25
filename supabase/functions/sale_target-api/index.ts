@@ -1,12 +1,12 @@
 import { getAllowedOrigin, corsHeaders, json as _json } from "../_shared/cors.ts";
 import { verifyToken, signToken } from "../_shared/auth.ts";
-import { COL, FIELDS, EDITABLE, ADMIN_EDITABLE, MANAGER_EDITABLE, PAGE, onlyMonths } from "./config.ts";
-import { thangCuaNam } from "./nam.ts";
+import { COL, FIELDS, EDITABLE, ADMIN_EDITABLE, MANAGER_EDITABLE, LAP_EDITABLE, DEMO_BU, PAGE, onlyMonths } from "./config.ts";
+import { thangCuaNam, chonNam, laMaNam, loiSuaTheoNam } from "./nam.ts";
 import { applyScope, scopeParams, readScopeParams, parseGroups, mienScope, auditScopeParams } from "./scope.ts";
 import {
   admin, getRev, writeAuditLog, diaBanErr, kiemTraPsThemDiaBan,
   psInfo, buForPs, mienForPs,
-  fetchAll, namCuaRequest, fetchOopClassify, fetchQuotaThau, absorbOop,
+  fetchAll, namCuaRequest, dsNam, namHienThi, docDongTheoId, fetchOopClassify, fetchQuotaThau, absorbOop,
   applyScopeTombstone, taoDotTuThangThau, kiemTraThangHieuLuc,
   BU_GIA_DANH_MUC, giaDanhMucCttm, giaDanhMuc, fetchPaged, bumpEpoch, chonMaSanPham,
 } from "./helpers.ts";
@@ -93,7 +93,8 @@ Deno.serve(async (req) => {
     }
 
     if (action === "getData") {
-      const fy = await namCuaRequest(db, payload);
+      const nams = await namHienThi(db, sess, await dsNam(db));
+      const fy = chonNam(payload && payload.fy, nams);
       if (!fy) return json({ ok: false, error: "nam_khong_ton_tai" }, 400);
       // Chốt rev TRƯỚC khi đọc dòng: mọi thay đổi commit sau mốc này có rev lớn hơn nên lần
       // getChanges sau sẽ nhận; đọc rev song song/sau thì có thể nhảy qua dòng chưa đọc kịp.
@@ -133,7 +134,7 @@ Deno.serve(async (req) => {
       const oopRowNums = oopDbRows.map((r) => r.id);
       const oopRowRevs = oopDbRows.map((r) => Number(r._rev) || 0);
       return json({
-        ok: true, fy, fields: FIELDS, rows, rowNums, rowRevs,
+        ok: true, fy, nams, fields: FIELDS, rows, rowNums, rowRevs,
         oopRows, oopMeta, oopRowNums, oopRowRevs, rev,
         dots: quotaThau.dots, quotas: quotaThau.quotas,
         role: sess.r, scope: sess.s, bu: sess.b, username: sess.u,
@@ -492,7 +493,8 @@ Deno.serve(async (req) => {
       for (const u of updates) {
         const allowed = EDITABLE.has(u.key)
           || (isAdmin && ADMIN_EDITABLE.has(u.key))
-          || (isManager && MANAGER_EDITABLE.has(u.key));
+          || (isManager && MANAGER_EDITABLE.has(u.key))
+          || (!isAdmin && !isManager && LAP_EDITABLE.has(u.key));
         if (!allowed) continue;
         const id = Number(u.row);
         if (!Number.isFinite(id)) continue;
@@ -507,11 +509,7 @@ Deno.serve(async (req) => {
       if (!isAdmin) {
         const dtIds = [...byRow].filter(([, p]) => COL.rev in p || COL.price in p).map(([id]) => id);
         if (dtIds.length) {
-          const { data: curRows, error: curErr } = await db.schema("shared").from("sale_target")
-            .select(`id, ${COL.price}, ${COL.rev}`).in("id", dtIds);
-          if (curErr) throw new Error(curErr.message);
-          const curMap = new Map<number, Record<string, unknown>>();
-          for (const r of curRows || []) curMap.set(r.id, r);
+          const curMap = await docDongTheoId(db, dtIds, `id, ${COL.price}, ${COL.rev}`);
           for (const id of dtIds) {
             const patch = byRow.get(id)!;
             const cur = curMap.get(id) || {};
@@ -527,13 +525,23 @@ Deno.serve(async (req) => {
         const changedDbCols = new Set<string>();
         for (const [, patch] of byRow) for (const c of Object.keys(patch)) changedDbCols.add(c);
         const selectCols = [...new Set([
-          "id", "ps", "khach_hang", "ma_khach_hang", "thang_ke_hoach",
+          "id", COL.fy, COL.bu, "ps", "khach_hang", "ma_khach_hang", "thang_ke_hoach",
           "nhom_san_pham", "bo_vat_tu", "san_pham", ...changedDbCols,
         ])].join(",");
-        const { data: oldRows } = await db.schema("shared").from("sale_target")
-          .select(selectCols).in("id", rowIds);
-        const oldMap = new Map<number, Record<string, unknown>>();
-        if (oldRows) for (const r of oldRows) oldMap.set(r.id, r);
+        const [oldMap, nams] = await Promise.all([docDongTheoId(db, rowIds, selectCols), dsNam(db)]);
+
+        // Quyền theo năm của từng dòng: năm đang lập mở SL đầu năm cho mọi vai trò sửa được (tới khi
+        // admin khoá team), năm đã khoá không sửa gì. Một dòng sai thì từ chối cả lượt.
+        const truong = Object.entries(COL);
+        for (const id of rowIds) {
+          const old = oldMap.get(id);
+          const patch = byRow.get(id) || {};
+          const loi = loiSuaTheoNam(
+            sess.r, truong.filter(([, cot]) => cot in patch).map(([k]) => k),
+            String(old?.[COL.bu] || ""), nams.find((n) => n.fy === old?.[COL.fy]),
+          );
+          if (loi) return json({ ok: false, error: loi }, 403);
+        }
 
         // Khoá SL KH update sau hạn chót (trừ admin): tháng M khoá từ ngày deadline_day + 1 của
         // chính tháng M (giờ VN) — bản ghi kế hoạch tháng đã chụp lúc 23:59 ngày hạn chót — và
@@ -1380,6 +1388,71 @@ Deno.serve(async (req) => {
       if (error) throw new Error(error.message);
       await writeAuditLog(db, sess, "setAppConfig", 1, { key, value: payload.value });
       return json({ ok: true });
+    }
+
+    // Kế hoạch năm sau (admin). bu = 'test' để chạy thử, trống = mọi team thật. xemTruoc = chỉ tính.
+    if (action === "lapKeHoachNam" || action === "tinhLaiThauCu") {
+      if (sess.r !== "admin") return json({ ok: false, error: "forbidden" }, 403);
+      const fy = payload.fy;
+      if (!laMaNam(fy)) return json({ ok: false, error: "nam_khong_hop_le" }, 400);
+      const bu = payload.bu === DEMO_BU ? DEMO_BU : null;
+      const xemTruoc = payload.xemTruoc !== false;
+      const lap = action === "lapKeHoachNam";
+      const boRong = payload.boRong === true;
+      const { data, error } = await db.rpc(lap ? "lap_ke_hoach_nam_moi" : "chuyen_thau_cu_sang_nam", {
+        p_fy_moi: fy, p_bu: bu, p_xem_truoc: xemTruoc, p_actor: sess.u,
+        ...(lap ? { p_bo_rong: boRong } : {}),
+      });
+      if (error) {
+        const msg = String(error.message || "");
+        if (/^(nam_|thieu_thang|het_han_tinh_lai)/.test(msg)) return json({ ok: false, error: msg }, 400);
+        throw new Error(msg);
+      }
+      if (!xemTruoc) {
+        const kq = (data || {}) as Record<string, unknown>;
+        await bumpEpoch(db);
+        await writeAuditLog(db, sess, action, Number(lap ? kq.dong_da_ghi : kq.so_dong) || 0, {
+          fy, bu, ...(lap ? { boRong } : {}), ketQua: kq,
+        });
+      }
+      return json({ ok: true, ketQua: data });
+    }
+
+    // Chuyển sang năm mới (admin): khoá năm cũ, đổi năm mặc định và tháng hiện tại của mọi người.
+    // Ngày được chuyển kiểm trong RPC. xemTruoc = chỉ kiểm tra.
+    if (action === "chuyenNam") {
+      if (sess.r !== "admin") return json({ ok: false, error: "forbidden" }, 403);
+      const fy = payload.fy;
+      if (!laMaNam(fy)) return json({ ok: false, error: "nam_khong_hop_le" }, 400);
+      const xemTruoc = payload.xemTruoc !== false;
+      const { data, error } = await db.rpc("chuyen_sang_nam_moi", {
+        p_fy_moi: fy, p_xem_truoc: xemTruoc, p_actor: sess.u,
+      });
+      if (error) {
+        const msg = String(error.message || "");
+        if (/^(nam_|chua_toi_ngay|thieu_thang)/.test(msg)) return json({ ok: false, error: msg }, 400);
+        throw new Error(msg);
+      }
+      if (!xemTruoc) {
+        await bumpEpoch(db);
+        await writeAuditLog(db, sess, "chuyenNam", 1, { fy, ketQua: data });
+      }
+      return json({ ok: true, ketQua: data });
+    }
+
+    if (action === "khoaSlDauNam") {
+      if (sess.r !== "admin") return json({ ok: false, error: "forbidden" }, 403);
+      const fy = String(payload.fy || "");
+      const bu = String(payload.bu || "");
+      const khoa = payload.khoa === true;
+      const { data, error } = await db.rpc("khoa_sl_dau_nam", { p_fy: fy, p_bu: bu, p_khoa: khoa });
+      if (error) {
+        const msg = String(error.message || "");
+        if (/^(nam_|team_)/.test(msg)) return json({ ok: false, error: msg }, 400);
+        throw new Error(msg);
+      }
+      await writeAuditLog(db, sess, "khoaSlDauNam", 1, { fy, bu, khoa });
+      return json({ ok: true, buDaKhoa: data || [] });
     }
 
     if (action === "getGiaiTrinh") {

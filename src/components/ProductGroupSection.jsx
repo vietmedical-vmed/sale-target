@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef, useContext, useCallback } from 'react';
 import { ChevronDown, ChevronRight, Trash2, Clock } from './icons.jsx';
-import { CURRENT_MONTH, MASK_MONEY, MONTHS, NHAN_KD_DM, MONTH_LABELS, isYtdMonth, duKienThang, HIEN_HET_HIEU_LUC, isKhUpdateLocked } from '../config/constants.js';
+import { CURRENT_MONTH, MASK_MONEY, MONTHS, NHAN_KD_DM, MONTH_LABELS, isYtdMonth, duKienThang, HIEN_HET_HIEU_LUC, NAM_DANG_LAP, isKhUpdateLocked } from '../config/constants.js';
 import { fmtInt, fmtTy3, moneyTy3 } from '../lib/format.js';
 import { EditableCell, PriceCell } from './EditableCell.jsx';
 import { QuotaThauCtx, DotThauPanel, QuotaThauModal, QuotaCell, prodKey, grpKey } from './QuotaThau.jsx';
@@ -83,6 +83,8 @@ const ProductRow = React.memo(function ProductRow({
 }) {
   const allRows = useMemo(() => monthly.flatMap((c) => c.rows), [monthly]);
   const anchor = allRows.length ? allRows[0] : null;
+  // Tháng chưa có dòng: chỉ người có onEnsureMonthRow (admin / manager) tạo thêm được.
+  const themDuocThang = !!anchor && !!onEnsureMonthRow;
   // Quota chỉ đọc từ shared.quota_thau (tách theo mức giá và theo đợt);
   // sale_target không còn lưu quota. Sản phẩm không có dòng quota thì hiện 0.
   const quotaCtx = useContext(QuotaThauCtx);
@@ -351,11 +353,12 @@ const ProductRow = React.memo(function ProductRow({
             <EditableCell
               key={'b' + mo}
               value={monthly[i].rev}
-              locked={!canEditBasePlan || (!anchor && monthly[i].rows.length === 0)}
+              lyDoKhoa="SL kế hoạch đầu năm đã khoá"
+              locked={!canEditBasePlan || (monthly[i].rows.length === 0 && !themDuocThang)}
               pending={canEditBasePlan ? pendDauNam(monthly[i]) : false}
               width={58}
-              bg={canEditBasePlan && (monthly[i].rows.length > 0 || anchor) ? 'bg-amber-50/50' : 'bg-slate-50/40'}
-              onCommit={canEditBasePlan && (monthly[i].rows.length > 0 || anchor) ? (nv) => commitRevDauNam(i, nv) : undefined}
+              bg={canEditBasePlan && (monthly[i].rows.length > 0 || themDuocThang) ? 'bg-amber-50/50' : 'bg-slate-50/40'}
+              onCommit={canEditBasePlan && (monthly[i].rows.length > 0 || themDuocThang) ? (nv) => commitRevDauNam(i, nv) : undefined}
             />
           ))
         : [
@@ -388,13 +391,14 @@ const ProductRow = React.memo(function ProductRow({
           );
         }
         const eff = cell.hasUpd ? cell.revUpd : cell.rev;
-        const locked = cell.rows.length === 0 || !canEdit || (!isAdmin && isKhUpdateLocked(mo));
+        const locked = cell.rows.length === 0 || !canEdit || NAM_DANG_LAP || (!isAdmin && isKhUpdateLocked(mo));
         return (
           <EditableCell
             key={'u' + mo}
             value={eff}
             pending={pendUpd(cell)}
             locked={locked}
+            lyDoKhoa={NAM_DANG_LAP ? 'Năm đang lập kế hoạch: nhập ở cột SL Kế hoạch đầu năm' : undefined}
             width={58}
             bg={mo === CURRENT_MONTH ? 'bg-blue-100/50' : 'bg-blue-50/30'}
             onCommit={(nv) => commitRevUpd(i, nv)}

@@ -20,6 +20,8 @@ export const EDITABLE = new Set(["revUpd","price"]);
 export const ADMIN_EDITABLE = new Set(["mset","prod","rev","dt"]);
 // Manager chỉ sửa SL đầu năm; doanh thu đầu năm do server tính = SL × đơn giá.
 export const MANAGER_EDITABLE = new Set(["rev"]);
+// PS / quản lý miền: SL đầu năm chỉ khi năm đang lập và team chưa khoá (loiSuaTheoNam trong nam.ts).
+export const LAP_EDITABLE = new Set(["rev"]);
 
 export const DEMO_BU = "test";
 export const OOP_CUST = "Ngoài kế hoạch";

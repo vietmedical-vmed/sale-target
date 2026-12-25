@@ -34,6 +34,10 @@ export const ACTION_LABELS = {
   chuyenKhTruSo: 'Chuyển kế hoạch chi nhánh về trụ sở',
   xoaKhTruSo: 'Bỏ gộp chi nhánh',
   setAppConfig: 'Đổi cấu hình',
+  lapKeHoachNam: 'Tạo kế hoạch năm mới',
+  tinhLaiThauCu: 'Tính lại thầu cũ năm mới',
+  khoaSlDauNam: 'Khoá / mở nhập SL đầu năm',
+  chuyenNam: 'Chuyển sang năm mới',
 };
 
 // Nhóm thao tác cho bộ lọc: người xem thường hỏi theo mảng việc, không theo tên action.
@@ -41,12 +45,12 @@ export const ACTION_GROUPS = {
   kehoach: {
     label: 'Kế hoạch',
     color: 'bg-blue-100 text-blue-700',
-    actions: ['updateCells', 'addProduct', 'deleteProduct', 'deleteCustomer', 'ensureMonthRow', 'importKHKD', 'saveGiaiTrinh', 'chotKeHoach', 'xoaChotKy'],
+    actions: ['updateCells', 'addProduct', 'deleteProduct', 'deleteCustomer', 'ensureMonthRow', 'importKHKD', 'saveGiaiTrinh', 'chotKeHoach', 'xoaChotKy', 'lapKeHoachNam', 'khoaSlDauNam'],
   },
   quota: {
     label: 'Quota – Thầu',
     color: 'bg-emerald-100 text-emerald-700',
-    actions: ['saveQuotaThau', 'saveDotThau', 'deleteDotThau', 'duyetQuotaThau', 'loaiQuotaThau', 'duyetDotThau', 'loaiDotThau', 'ganQuotaHopDong'],
+    actions: ['saveQuotaThau', 'saveDotThau', 'deleteDotThau', 'duyetQuotaThau', 'loaiQuotaThau', 'duyetDotThau', 'loaiDotThau', 'ganQuotaHopDong', 'tinhLaiThauCu'],
   },
   diaban: {
     label: 'Địa bàn – PS',
@@ -61,7 +65,7 @@ export const ACTION_GROUPS = {
   hethong: {
     label: 'Hệ thống',
     color: 'bg-slate-200 text-slate-700',
-    actions: ['setAppConfig'],
+    actions: ['setAppConfig', 'chuyenNam'],
   },
 };
 
