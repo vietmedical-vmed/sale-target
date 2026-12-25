@@ -94,6 +94,7 @@ export function DiaBanView({
   // Nút "Đối chiếu thực hiện" do app dựng sẵn (cần oopRows + handler ở app), đặt
   // căn phải trong thẻ Cấu hình hệ thống.
   oopAction,
+  chonXem,
 }) {
   // PS lạ = có trong kế hoạch/khai báo nhưng KHÔNG có trong danh mục dm_ps.
   // psKnown rỗng (chưa tải được danh mục) → không kiểm tra, tránh báo động nhầm.
@@ -801,6 +802,7 @@ export function DiaBanView({
                 />
               </div>
               <div className="flex items-center gap-2 border-l border-slate-200 pl-6">
+                {chonXem}
                 <button
                   type="button"
                   onClick={() => setLapNamOpen(true)}

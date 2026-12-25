@@ -111,6 +111,8 @@ export function LapKeHoachNam({ open, onClose, nams, laTest, onXong, onChuyen })
   const [kt, setKt] = useState(null); // kết quả kiểm tra trước khi chuyển năm
   const [lan, setLan] = useState(0); // tăng để tính lại bản xem trước
   const bu = laTest ? 'test' : '';
+  // Năm có thể đã được tạo cho TEST mà chưa có team thật (hoặc ngược lại): vẫn hiện màn hình tạo.
+  const daTao = !!nam && xem?.da_co > 0;
 
   useEffect(() => {
     if (open) setKhoa((nam && nam.bu_da_khoa) || []);
@@ -151,7 +153,7 @@ export function LapKeHoachNam({ open, onClose, nams, laTest, onXong, onChuyen })
     chay('tao', async () => {
       const r = (await api('lapKeHoachNam', { fy, bu, boRong, xemTruoc: false })).ketQua;
       setLan((n) => n + 1);
-      return `Đã thêm ${fmtInt(r.san_pham)} sản phẩm vào ${fy}. Chọn ${fy} ở đầu trang để nhập.`;
+      return `Đã thêm ${fmtInt(r.san_pham)} sản phẩm vào ${fy}. Chọn ${fy} ở thẻ Cấu hình hệ thống để nhập.`;
     });
   const tinhThau = (namThau) =>
     chay('thau', async () => {
@@ -232,7 +234,7 @@ export function LapKeHoachNam({ open, onClose, nams, laTest, onXong, onChuyen })
             </button>
           </Muc>
         )}
-        {nam && (
+        {daTao && (
           <Muc ten="Nhập SL đầu năm theo team">
             <p className="text-slate-500">
               Khi mở, PS và quản lý miền nhập được trong phạm vi của mình. Khi khoá, chỉ quản lý và
@@ -265,7 +267,7 @@ export function LapKeHoachNam({ open, onClose, nams, laTest, onXong, onChuyen })
               <Loader2 size={14} className="animate-spin" /> Đang tính bản xem trước…
             </p>
           )
-        ) : nam ? (
+        ) : daTao ? (
           <React.Fragment>
             <Muc ten={`Sản phẩm có ở ${fyCu}, chưa có ở ${fy}`}>
               {soMoi || boRong ? (

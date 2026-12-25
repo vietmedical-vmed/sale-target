@@ -28,7 +28,7 @@ import { AuditLogView } from './components/AuditLogView.jsx';
 import { KiemTraThauView } from './components/KiemTraThauView.jsx';
 import { SoSanhGiaView } from './components/SoSanhGiaView.jsx';
 import { SoSanhKeHoachView } from './components/SoSanhKeHoachView.jsx';
-import { ChonNam, TeamSummaryBar } from './components/TeamBar.jsx';
+import { ChonNam, TeamSummaryBar, TeamSwitcher } from './components/TeamBar.jsx';
 import { AccountBar, ThYtdBar, GroupRankCard } from './components/StatBars.jsx';
 import { WaterfallChart } from './components/Charts.jsx';
 import { useStickyBars, DetailScrollBox } from './hooks/useLayout.jsx';
@@ -2680,6 +2680,14 @@ function AppInner({ initialAuth, onLogin }) {
     setShowBasePlan(tt === 'dang_lap');
     setNamChon(tt === 'dang_chay' ? '' : fy);
   };
+  // Vào hoặc ra khỏi TEST là tải bộ dữ liệu khác, nên không được mang bản nháp theo.
+  const doiTeam = (bu) => {
+    if (draftCount > 0 && (bu === 'test') !== (viewBu === 'test')) {
+      setError(`Còn ${draftCount} thay đổi chưa lưu. Lưu hoặc huỷ trước khi chuyển team.`);
+      return;
+    }
+    setViewBu(bu);
+  };
   const veNamDangChay = async (fy) => {
     setNotice(`Đã chuyển sang ${fy}. Mọi người mở app sẽ vào ${fy}.`);
     sessionStorage.removeItem(NAM_KEY);
@@ -2755,7 +2763,8 @@ function AppInner({ initialAuth, onLogin }) {
                   </span>
                 </div>
               </div>
-              <ChonNam nams={nams} value={namXem} onChange={doiNam} />
+              {/* Admin đổi năm và team trong thẻ Cấu hình hệ thống (tab Cấu hình địa bàn). */}
+              {!isAdmin && <ChonNam nams={nams} value={namXem} onChange={doiNam} />}
             </div>
             <div className="flex flex-col items-end gap-2">
               <div className="text-[9px] text-slate-400 italic text-right">
@@ -3089,7 +3098,7 @@ function AppInner({ initialAuth, onLogin }) {
                 rows={teamBarRows}
                 oopRows={teamBarOop}
                 value={viewBu}
-                onChange={setViewBu}
+                onChange={doiTeam}
               />
             )}
             {(tab === 'detail' || tab === 'summary' || tab === 'prodsum') && (
@@ -3273,6 +3282,16 @@ function AppInner({ initialAuth, onLogin }) {
             viewBu={viewBu}
             onToolbar={setDiaBanTb}
             curMonth={curMonth}
+            chonXem={
+              // Thẻ BU chỉ có team thật; ô chọn team là chỗ duy nhất admin chuyển sang TEST.
+              isAdmin && (
+                <React.Fragment>
+                  <span className="text-[12px] text-slate-500">Đang xem:</span>
+                  <TeamSwitcher value={viewBu} onChange={doiTeam} />
+                  <ChonNam nams={nams} value={namXem} onChange={doiNam} />
+                </React.Fragment>
+              )
+            }
             oopAction={
               // Đối chiếu ngoài kế hoạch — chỉ admin thấy (mọi role khác không có action gì
               // để sửa được, chỉ tăng nhiễu). Backend đã lọc dữ liệu theo phạm vi quyền.

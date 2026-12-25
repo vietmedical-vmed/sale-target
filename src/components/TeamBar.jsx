@@ -42,12 +42,12 @@ export function TeamSwitcher({ value, onChange }) {
     <div
       ref={boxRef}
       style={{ position: 'relative', display: 'inline-block' }}
-      className="ml-2 align-middle"
+      className="align-middle"
     >
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
-        className="flex items-center gap-1 text-[12px] font-medium border border-slate-200 rounded px-1.5 py-0.5 bg-slate-50 hover:bg-slate-100 text-slate-700"
+        className="flex items-center gap-1 px-2 py-1 text-[13px] font-medium border border-slate-200 rounded-md bg-white hover:bg-slate-50 text-slate-700"
       >
         {current.name}
         <ChevronDown size={12} className="text-slate-400" />

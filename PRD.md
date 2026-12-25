@@ -354,7 +354,7 @@ Cờ phụ: dồn cuối năm (tốc độ cần > 1,3 × tốc độ TH YTD); �
 
 1. **Một sản phẩm có thể có nhiều dòng** nếu đơn giá khác nhau; không dedup.
 2. **Thực hiện khớp theo PS**: một KH có thể do nhiều PS phụ trách; hoá đơn xuất theo lô đứng tên 1 PS được chia lại theo phiếu SV / số tiền / tỷ lệ tạm (§5.3).
-3. **Năm tài chính**: tháng 04 năm nay → tháng 03 năm sau. App chỉ tải 12 tháng của một năm; năm đang chạy lấy từ bảng `shared.nam_tai_chinh` (chưa có bảng thì là FY26). Có từ hai năm thì đầu trang hiện ô chọn năm; bản nháp lưu riêng theo năm, phải lưu hoặc huỷ nháp trước khi đổi năm.
+3. **Năm tài chính**: tháng 04 năm nay → tháng 03 năm sau. App chỉ tải 12 tháng của một năm; năm đang chạy lấy từ bảng `shared.nam_tai_chinh` (chưa có bảng thì là FY26). Có từ hai năm thì hiện ô chọn năm: ở đầu trang, riêng admin ở thẻ Cấu hình hệ thống (tab Cấu hình địa bàn), cạnh ô chọn team có TEST; bản nháp lưu riêng theo năm, phải lưu hoặc huỷ nháp trước khi đổi năm.
    - `dang_lap`: mọi vai trò sửa được đều nhập **SL đầu năm** trong phạm vi của mình, tới khi admin khoá team (`bu_da_khoa`); sau đó chỉ manager và admin. Chưa nhập SL KH update.
    - `dang_chay`: SL đầu năm chỉ manager và admin sửa; sale nhập SL KH update.
    - `da_khoa`: `updateCells` từ chối mọi vai trò. Đồng bộ thực hiện vẫn ghi được, nên hoá đơn về muộn vẫn vào đúng năm cũ.
