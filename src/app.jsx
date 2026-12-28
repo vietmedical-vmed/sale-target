@@ -13,7 +13,7 @@ import {
   LogOut, Eye, EyeOff, UserPlus, HelpCircle, Pencil,
 } from './components/icons.jsx';
 import {
-  MONTHS, MONTH_LABELS, FY_LABEL, setNamTaiChinh, CURRENT_MONTH, setCurrentMonth, setDeadlineDay,
+  MONTHS, MONTH_LABELS, FY_LABEL, setNamTaiChinh, CURRENT_MONTH, setCurrentMonth, setDeadlineDay, homNayVN,
   getCurIdx, getNoteMonth, isYtdMonth, duKienThang, NO_MSET, TOK_KEY,
   TEAMS, canSwitchTeam, OOP_CUST,
   setMaskMoney as setGlobalMaskMoney, ALIAS_MAP, setAliasMap,
@@ -171,13 +171,13 @@ function VirtualCardList({ items, scrollRef, cardKey, renderCard }) {
 // "Dữ liệu cập nhật đến ngày": tháng hiện tại đã qua thì lấy ngày cuối tháng,
 // không thì ngày chứng từ mới nhất (thiếu thì hôm nay).
 function ngayDuLieu(maxDocDate) {
-  const today = new Date().toISOString().slice(0, 7);
-  if (CURRENT_MONTH < today) {
+  const today = homNayVN();
+  if (CURRENT_MONTH < today.slice(0, 7)) {
     const [y, m] = CURRENT_MONTH.split('-').map(Number);
     const last = new Date(y, m, 0).getDate();
     return `${CURRENT_MONTH}-${String(last).padStart(2, '0')}`;
   }
-  return maxDocDate || new Date().toISOString().slice(0, 10);
+  return maxDocDate || today;
 }
 
 export function App() {

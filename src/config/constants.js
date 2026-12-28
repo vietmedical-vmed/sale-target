@@ -57,6 +57,13 @@ export function duKienThang(mo, th, kh) {
   return kh;
 }
 
+// Hôm nay theo giờ VN, dạng yyyy-mm-dd.
+export function homNayVN() {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).format(new Date());
+}
+
 // Hạn chót sale điền KH update (shared.app_config.deadline_day). Tháng M khoá sửa SL KH update
 // từ ngày DEADLINE_DAY + 1 của chính tháng M (giờ VN) — bản ghi kế hoạch tháng đã chụp lúc
 // 23:59 ngày hạn chót — và mọi tháng trước tháng lịch hiện tại. Admin không bị khoá.
@@ -68,9 +75,7 @@ export function setDeadlineDay(d) {
 }
 export function isKhUpdateLocked(mo) {
   if (!mo) return false;
-  const homNay = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit', day: '2-digit',
-  }).format(new Date());
+  const homNay = homNayVN();
   const thangNay = homNay.slice(0, 7);
   return mo < thangNay || (mo === thangNay && Number(homNay.slice(8, 10)) > DEADLINE_DAY);
 }
