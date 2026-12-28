@@ -3081,6 +3081,11 @@ function AppInner({ initialAuth, onLogin }) {
                   : `${namXem} đang lập kế hoạch, số liệu chưa chốt.`}
             </div>
           )}
+          {ttNam?.trang_thai === 'da_khoa' && (
+            <div className="px-6 py-1.5 bg-slate-100 border-t border-slate-200 text-[12px] text-slate-600">
+              {namXem} đã khoá: kế hoạch và quota chỉ xem được. Số thực hiện vẫn cập nhật khi đồng bộ.
+            </div>
+          )}
           {refreshing && (
             <div className="px-6 py-1.5 bg-blue-50 border-t border-blue-200 text-[12px] text-blue-700 flex items-center gap-2">
               <Loader2 size={12} className="animate-spin" />
@@ -3240,6 +3245,14 @@ function AppInner({ initialAuth, onLogin }) {
         )}
         {tab === 'audit' ? (
           <AuditLogView auth={auth} viewBu={viewBu} />
+        ) : tab === 'dotthieu' && (isAdmin || auth.role === 'manager') && ttNam && ttNam.trang_thai !== 'dang_chay' ? (
+          // Đối chiếu hợp đồng và trạng thái xử lý chỉ tính cho năm đang chạy; ghép với quota của năm
+          // khác sẽ ra việc sai và tự đóng nhầm việc đang xử lý.
+          <div className="p-6 text-[13px] text-slate-600">
+            Kiểm tra thông tin thầu chỉ dùng cho năm đang chạy (
+            {(nams.find((n) => n.trang_thai === 'dang_chay') || {}).fy || 'chưa có'}). Bạn đang xem {namXem}: đổi năm để
+            dùng màn này.
+          </div>
         ) : tab === 'dotthieu' && (isAdmin || auth.role === 'manager') ? (
           <KiemTraThauView
             customers={custSource}
@@ -3252,9 +3265,9 @@ function AppInner({ initialAuth, onLogin }) {
             xuatQuota={isAdmin ? { onXuat: xuatQuotaThau, busy: quotaXuatBusy } : null}
           />
         ) : tab === 'sosanhkh' && (isAdmin || auth.role === 'manager') ? (
-          <SoSanhKeHoachView rows={rows} viewBu={viewBu} isAdmin={isAdmin} curMonth={curMonth} />
+          <SoSanhKeHoachView rows={rows} viewBu={viewBu} isAdmin={isAdmin} curMonth={curMonth} fy={namXem} />
         ) : tab === 'sosanhgia' && (isAdmin || auth.role === 'manager') ? (
-          <SoSanhGiaView rows={teamRows} priceOf={priceOf} onUpdatePrice={updatePriceRows} />
+          <SoSanhGiaView rows={teamRows} priceOf={priceOf} onUpdatePrice={canEdit ? updatePriceRows : undefined} />
         ) : tab === 'diaban' ? (
           <DiaBanView
             rows={teamRows}
@@ -3436,7 +3449,7 @@ function AppInner({ initialAuth, onLogin }) {
                         pendingKeys={draftKeys}
                         onCommit={commit}
                         canEdit={canEdit}
-                        isAdmin={isAdmin}
+                        isAdmin={isAdmin && canEdit}
                         suaThangDangTH={isAdmin || auth.role === 'manager'}
                         canEditBasePlan={canEditBasePlan}
                         onDeleteProduct={deleteProduct}
@@ -3452,7 +3465,7 @@ function AppInner({ initialAuth, onLogin }) {
                         onDeleteCustomer={deleteCustomer}
                         conflicts={conflicts}
                         onResolveConflict={resolveConflict}
-                        onEnsureMonthRow={isAdmin || auth.role === 'manager' ? ensureMonthRow : undefined}
+                        onEnsureMonthRow={canEdit && (isAdmin || auth.role === 'manager') ? ensureMonthRow : undefined}
                         oop={oopOf(c, tk)}
                         oopActions={oopActions}
                       />

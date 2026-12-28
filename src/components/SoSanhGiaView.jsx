@@ -216,7 +216,7 @@ export function SoSanhGiaView({ rows, priceOf, onUpdatePrice }) {
               <th className="px-3 py-2 text-right font-semibold">Lệch</th>
               <th className="px-3 py-2 text-right font-semibold">SL TH</th>
               <th className="px-3 py-2 text-right font-semibold">Chênh DT (tr)</th>
-              <th className="px-3 py-2 text-left font-semibold">Đơn giá mới</th>
+              {onUpdatePrice && <th className="px-3 py-2 text-left font-semibold">Đơn giá mới</th>}
             </tr>
           </thead>
           <tbody>
@@ -275,7 +275,7 @@ export function SoSanhGiaView({ rows, priceOf, onUpdatePrice }) {
                         {g.chenhDt > 0 ? '+' : ''}
                         {fmtTr(g.chenhDt)}
                       </td>
-                      <td className="px-3 py-1.5">
+                      {onUpdatePrice && <td className="px-3 py-1.5">
                         <div className="flex items-center gap-1 whitespace-nowrap">
                           <input
                             id={`gia-moi-${g.k}`}
@@ -313,7 +313,7 @@ export function SoSanhGiaView({ rows, priceOf, onUpdatePrice }) {
                             {dangLuu === g.k ? 'Đang lưu…' : 'Lưu'}
                           </button>
                         </div>
-                      </td>
+                      </td>}
                     </tr>
                     {open && (
                       <tr className="border-b border-slate-100 bg-slate-50/60">

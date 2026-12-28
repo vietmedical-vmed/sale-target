@@ -110,8 +110,11 @@ const TH_CON = 'px-2 py-1 text-right text-[9.5px] font-medium uppercase border-b
 // chi tiết PS → khách hàng → nhóm sản phẩm. Bản chụp tự động lúc 23:59 ngày hạn chót
 // sale điền (deadline_day); admin chụp tay được.
 // rows: dòng sale_target đã nạp ở app, chỉ dùng cho cột Target đầu năm.
-export function SoSanhKeHoachView({ rows, viewBu, isAdmin = false, curMonth = '' }) {
-  const [kys, setKys] = useState([]);
+export function SoSanhKeHoachView({ rows, viewBu, isAdmin = false, curMonth = '', fy = '' }) {
+  const [tatCaKy, setTatCaKy] = useState([]);
+  // Chỉ so trong một năm tài chính: dòng của hai năm không ghép được với nhau, và cột Target đầu năm
+  // lấy từ kế hoạch của năm đang xem.
+  const kys = useMemo(() => tatCaKy.filter((k) => !fy || k.nam_tai_chinh === fy), [tatCaKy, fy]);
   const [kyA, setKyA] = useState('');
   const [kyB, setKyB] = useState(HIEN_TAI);
   const [data, setData] = useState([]);
@@ -132,13 +135,17 @@ export function SoSanhKeHoachView({ rows, viewBu, isAdmin = false, curMonth = ''
   const taiKy = useCallback(async () => {
     const r = await api('getChotKy');
     const list = r.rows || [];
-    setKys(list);
-    return list;
-  }, []);
+    setTatCaKy(list);
+    return list.filter((k) => !fy || k.nam_tai_chinh === fy);
+  }, [fy]);
 
   useEffect(() => {
     taiKy()
-      .then((list) => setKyA((cur) => cur || (list[0] && list[0].ky) || ''))
+      .then((list) => {
+        const con = (ky) => list.some((k) => k.ky === ky);
+        setKyA((cur) => (con(cur) ? cur : (list[0] && list[0].ky) || ''));
+        setKyB((cur) => (con(cur) ? cur : HIEN_TAI));
+      })
       .catch((e) => setLoi(e.message));
   }, [taiKy]);
 
@@ -161,7 +168,7 @@ export function SoSanhKeHoachView({ rows, viewBu, isAdmin = false, curMonth = ''
 
   const chupNgay = async () => {
     const ky = thangVN();
-    const daCo = kys.some((k) => k.ky === ky);
+    const daCo = tatCaKy.some((k) => k.ky === ky);
     if (
       !confirm(
         daCo
@@ -175,9 +182,9 @@ export function SoSanhKeHoachView({ rows, viewBu, isAdmin = false, curMonth = ''
     setBaoXong('');
     try {
       const r = await api('chotKeHoach', { ky, ghiDe: daCo });
-      await taiKy();
-      setBaoXong(`Đã chụp kỳ ${kyLabel(ky)}: ${Number(r.so_dong).toLocaleString('vi-VN')} dòng.`);
-      if (!kyA) setKyA(ky);
+      const list = await taiKy();
+      setBaoXong(`Đã chụp kỳ ${kyLabel(ky)} (kế hoạch ${r.nam_tai_chinh}): ${Number(r.so_dong).toLocaleString('vi-VN')} dòng.`);
+      if (!kyA && list.some((k) => k.ky === ky)) setKyA(ky);
     } catch (e) {
       setLoi(e.message);
     }

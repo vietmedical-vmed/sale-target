@@ -30,13 +30,22 @@ export function chonNam(xin: unknown, ds: NamTaiChinh[]): string | null {
   return ds.find((n) => n.trang_thai === "dang_chay")?.fy ?? null;
 }
 
+// Năm đã khoá chỉ xem: trả lý do nếu có năm nào trong `fys` đã khoá, null = được ghi. fys là năm của
+// các dòng sắp ghi. Số thực hiện (đồng bộ, hoá đơn) không đi qua đây nên vẫn cập nhật ở năm đã khoá.
+export function loiNamDaKhoa(fys: Iterable<unknown>, ds: NamTaiChinh[]): string | null {
+  const co = new Set(fys);
+  const nam = ds.find((n) => n.trang_thai === "da_khoa" && co.has(n.fy));
+  return nam ? `Kế hoạch ${nam.fy} đã khoá, chỉ xem được.` : null;
+}
+
 // Lý do không được sửa một dòng kế hoạch, null = được. `nam` là năm của DÒNG (không phải năm
 // client đang xem); khoa = các trường đang sửa. Phạm vi PS / nhóm SP kiểm riêng ở RPC.
 export function loiSuaTheoNam(
   role: string, khoa: Iterable<string>, bu: string, nam: NamTaiChinh | undefined,
 ): string | null {
   const co = new Set(khoa);
-  if (nam?.trang_thai === "da_khoa") return `Kế hoạch ${nam.fy} đã khoá, chỉ xem được.`;
+  const daKhoa = nam ? loiNamDaKhoa([nam.fy], [nam]) : null;
+  if (daKhoa) return daKhoa;
   const dangLap = nam?.trang_thai === "dang_lap";
   if (co.has("revUpd") && dangLap) {
     return `${nam!.fy} đang lập kế hoạch: nhập vào SL kế hoạch đầu năm, chưa dùng SL KH update.`;

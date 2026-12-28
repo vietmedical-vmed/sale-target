@@ -6,7 +6,7 @@ import { applyScope, scopeParams, readScopeParams, parseGroups, mienScope, audit
 import {
   admin, getRev, writeAuditLog, diaBanErr, kiemTraPsThemDiaBan,
   psInfo, buForPs, mienForPs,
-  fetchAll, namCuaRequest, dsNam, namHienThi, docDongTheoId, fetchOopClassify, fetchQuotaThau, absorbOop,
+  fetchAll, namCuaRequest, dsNam, namHienThi, docDongTheoId, loiGhiNamKhoa, fetchOopClassify, fetchQuotaThau, absorbOop,
   applyScopeTombstone, taoDotTuThangThau, kiemTraThangHieuLuc,
   BU_GIA_DANH_MUC, giaDanhMucCttm, giaDanhMuc, fetchPaged, bumpEpoch, chonMaSanPham,
 } from "./helpers.ts";
@@ -650,6 +650,8 @@ Deno.serve(async (req) => {
       if (!canEdit) return json({ ok: false, error: "forbidden" }, 403);
       const rows = Array.isArray(payload.rows) ? payload.rows : [];
       if (!rows.length) return json({ ok: false, error: "no_rows" }, 400);
+      const loiKhoa = await loiGhiNamKhoa(db, { fys: rows.map((r: Record<string, unknown>) => r?.fy) });
+      if (loiKhoa) return json({ ok: false, error: loiKhoa }, 403);
       const { data, error } = await db.rpc("upsert_dot_thau", {
         p_rows: rows, ...scopeParams(sess), p_actor: sess.u,
       });
@@ -676,6 +678,8 @@ Deno.serve(async (req) => {
       }
       // Đợt thầu cũ: chỉ admin xoá, và chỉ khi đợt đã hết quota (RPC kiểm).
       if (payload.loai === "cu" && sess.r !== "admin") return json({ ok: false, error: "forbidden" }, 403);
+      const loiKhoa = await loiGhiNamKhoa(db, { fys: [payload.fy] });
+      if (loiKhoa) return json({ ok: false, error: loiKhoa }, 403);
       const { data, error } = await db.rpc("delete_dot_thau", {
         p_fy: payload.fy, p_ps_row: payload.ps,
         p_cust: payload.custId ?? "", p_grp: payload.grp ?? "",
@@ -706,6 +710,8 @@ Deno.serve(async (req) => {
       if (sess.r !== "admin" && dots.some((d: Record<string, unknown>) => d && d.loai === "cu")) {
         return json({ ok: false, error: "forbidden" }, 403);
       }
+      const loiKhoa = await loiGhiNamKhoa(db, { fys: [...rows, ...dots].map((r: Record<string, unknown>) => r?.fy) });
+      if (loiKhoa) return json({ ok: false, error: loiKhoa }, 403);
       const { data, error } = await db.rpc("luu_quota_thau", {
         p_dots: dots, p_rows: rows, ...scopeParams(sess), p_actor: sess.u,
       });
@@ -730,6 +736,8 @@ Deno.serve(async (req) => {
       if (sess.r !== "admin") return json({ ok: false, error: "forbidden" }, 403);
       const ids = (payload.rows || []).map(Number).filter((n: number) => Number.isFinite(n));
       if (!ids.length) return json({ ok: false, error: "no_rows" }, 400);
+      const loiKhoa = await loiGhiNamKhoa(db, { bang: "sale_target", ids });
+      if (loiKhoa) return json({ ok: false, error: loiKhoa }, 403);
       const { error } = await db.schema("shared").from("sale_target").delete().in("id", ids);
       if (error) throw new Error(error.message);
       await writeAuditLog(db, sess, "deleteProduct", ids.length, { ids: ids.slice(0, 50) });
@@ -740,6 +748,8 @@ Deno.serve(async (req) => {
       if (sess.r !== "admin") return json({ ok: false, error: "forbidden" }, 403);
       const ids = (payload.rows || []).map(Number).filter((n: number) => Number.isFinite(n));
       if (!ids.length) return json({ ok: false, error: "no_rows" }, 400);
+      const loiKhoa = await loiGhiNamKhoa(db, { bang: "sale_target", ids });
+      if (loiKhoa) return json({ ok: false, error: loiKhoa }, 403);
       const CHUNK = 200;
       // Chặn xoá lan sang PS khác: 1 KH thường do nhiều PS cùng phụ trách. Client
       // phải gửi multiPs=true (người dùng đã thấy danh sách PS khi xác nhận).
@@ -766,6 +776,8 @@ Deno.serve(async (req) => {
       const s = payload;
       const fy = await namCuaRequest(db, payload);
       if (!fy) return json({ ok: false, error: "nam_khong_ton_tai" }, 400);
+      const loiKhoa = await loiGhiNamKhoa(db, { fys: [fy] });
+      if (loiKhoa) return json({ ok: false, error: loiKhoa }, 403);
       const MONTHS = thangCuaNam(fy);
       const psName = sess.r === "ps" ? sess.s : String(s.ps || "").trim();
       if (!psName) return json({ ok: false, error: "Chưa chọn PS phụ trách" }, 400);
@@ -885,6 +897,8 @@ Deno.serve(async (req) => {
       const { data: ref, error: refErr } = await db.schema("shared").from("sale_target")
         .select(cols).eq("id", refRow).single();
       if (refErr || !ref) return json({ ok: false, error: "ref row not found" }, 404);
+      const loiKhoa = await loiGhiNamKhoa(db, { fys: [ref.nam_tai_chinh] });
+      if (loiKhoa) return json({ ok: false, error: loiKhoa }, 403);
       // Manager chỉ trong nhóm SP được giao (scopeParams.p_groups); admin không giới hạn.
       const { p_groups } = scopeParams(sess);
       if (p_groups && !p_groups.includes(String(ref.nhom_san_pham))) {
@@ -958,6 +972,8 @@ Deno.serve(async (req) => {
 
       const fy = await namCuaRequest(db, payload);
       if (!fy) return json({ ok: false, error: "nam_khong_ton_tai" }, 400);
+      const loiKhoa = await loiGhiNamKhoa(db, { fys: [fy] });
+      if (loiKhoa) return json({ ok: false, error: loiKhoa }, 403);
       const MONTHS = thangCuaNam(fy);
 
       const psInfoCache = new Map<string, { bu: string; mien: string } | null>();
@@ -1802,6 +1818,11 @@ Deno.serve(async (req) => {
     if (action === "ktBoGanTay") {
       const id = Number(payload.id);
       if (!Number.isFinite(id)) return json({ ok: false, error: "thieu_tham_so" }, 400);
+      const { data: lk, error: loiLk } = await db.schema("app_sale").from("quota_hop_dong")
+        .select("quota_id").eq("id", id).maybeSingle();
+      if (loiLk) throw new Error(loiLk.message);
+      const loiKhoa = await loiGhiNamKhoa(db, { bang: "quota_thau", ids: lk ? [Number(lk.quota_id)] : [] });
+      if (loiKhoa) return json({ ok: false, error: loiKhoa }, 403);
       const { data, error } = await db.schema("app_sale").rpc("bo_gan_tay_quota_hop_dong", { p_id: id });
       if (error) throw new Error(error.message);
       await writeAuditLog(db, sess, "ktBoGanTay", Number(data) || 0, { id });
@@ -1824,6 +1845,8 @@ Deno.serve(async (req) => {
       if (!Number.isFinite(quotaId) || !Number.isFinite(itemId) || !khoa || !(sl > 0)) {
         return json({ ok: false, error: "thieu_tham_so" }, 400);
       }
+      const loiKhoa = await loiGhiNamKhoa(db, { bang: "quota_thau", ids: [quotaId] });
+      if (loiKhoa) return json({ ok: false, error: loiKhoa }, 403);
       const { data, error } = await db.schema("app_sale").rpc("chuyen_quota_theo_hop_dong", {
         p_quota_id: quotaId, p_contract_item_id: itemId, p_khoa: khoa, p_sl: sl, p_sl_dich: slDich,
         p_loai_dich: loaiDich, p_dot_dich: dotDich, p_thang: String(payload.thang || "").trim() || null,
@@ -1876,6 +1899,8 @@ Deno.serve(async (req) => {
       if (them ? !(sp.ps && sp.nhom && sp.sanPham && sp.donGia > 0) : !Number.isInteger(quotaId)) {
         return json({ ok: false, error: "thieu_tham_so" }, 400);
       }
+      const loiKhoa = await loiGhiNamKhoa(db, { bang: "quota_thau", ids: them ? [] : [quotaId] });
+      if (loiKhoa) return json({ ok: false, error: loiKhoa }, 403);
       const { data, error } = them
         ? await db.schema("app_sale").rpc("them_quota_theo_hop_dong", {
           ...chung, p_ps: sp.ps, p_nhom: sp.nhom, p_bo_vat_tu: sp.boVatTu, p_san_pham: sp.sanPham,
@@ -2004,6 +2029,8 @@ Deno.serve(async (req) => {
         .map((x: unknown) => Number(x)).filter((x: number) => Number.isFinite(x));
       if (!ids.length) return json({ ok: true, quota: 0, dot: 0 });
       const duyet = payload.duyet === true;
+      const loiKhoa = await loiGhiNamKhoa(db, { bang: "quota_thau", ids });
+      if (loiKhoa) return json({ ok: false, error: loiKhoa }, 403);
       const { data, error } = await db.rpc("duyet_quota_thau", {
         p_ids: ids, p_duyet: duyet, p_actor: sess.u,
       });
@@ -2020,6 +2047,8 @@ Deno.serve(async (req) => {
         .map((x: unknown) => Number(x)).filter((x: number) => Number.isFinite(x));
       if (!ids.length) return json({ ok: true, dot: 0 });
       const duyet = payload.duyet === true;
+      const loiKhoa = await loiGhiNamKhoa(db, { bang: "dot_thau", ids });
+      if (loiKhoa) return json({ ok: false, error: loiKhoa }, 403);
       const { data, error } = await db.rpc("duyet_dot_thau", { p_ids: ids, p_duyet: duyet, p_actor: sess.u });
       if (error) {
         const msg = String(error.message || "");

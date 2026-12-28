@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { thangCuaNam, chonNam, loiSuaTheoNam, NAM_MAC_DINH } from "./nam.ts";
+import { thangCuaNam, chonNam, loiNamDaKhoa, loiSuaTheoNam, NAM_MAC_DINH } from "./nam.ts";
 import { onlyMonths } from "./config.ts";
 
 describe("thangCuaNam", () => {
@@ -48,6 +48,21 @@ describe("onlyMonths", () => {
     };
     onlyMonths(q, thangCuaNam("FY27"));
     expect(calls).toEqual([["gte", "thang_ke_hoach", "2027-04"], ["lte", "thang_ke_hoach", "2028-03"]]);
+  });
+});
+
+describe("loiNamDaKhoa", () => {
+  const ds = [
+    { fy: "FY26", trang_thai: "da_khoa" }, { fy: "FY27", trang_thai: "dang_chay" }, { fy: "FY28", trang_thai: "dang_lap" },
+  ];
+
+  it("refuses the whole write when any row belongs to a closed year", () => {
+    expect(loiNamDaKhoa(["FY27", "FY26"], ds)).toBe("Kế hoạch FY26 đã khoá, chỉ xem được.");
+  });
+
+  it("lets the running year, the drafted year and rows without a year through", () => {
+    expect(loiNamDaKhoa(["FY27", "FY28", undefined], ds)).toBeNull();
+    expect(loiNamDaKhoa(["FY26"], NAM_MAC_DINH)).toBeNull();
   });
 });
 

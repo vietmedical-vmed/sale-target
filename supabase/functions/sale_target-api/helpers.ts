@@ -2,7 +2,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
 import type { Session } from "../_shared/auth.ts";
 import { json } from "../_shared/cors.ts";
 import { COL, DEMO_BU, FIELDS, PAGE, CONCURRENCY, onlyMonths } from "./config.ts";
-import { chonNam, NAM_MAC_DINH, type NamTaiChinh } from "./nam.ts";
+import { chonNam, loiNamDaKhoa, NAM_MAC_DINH, type NamTaiChinh } from "./nam.ts";
 import { applyScope, readScopeParams, parseGroups, mienScope, scopeParams } from "./scope.ts";
 
 // Đọc hết mọi trang của một truy vấn (PostgREST cắt mỗi lần ở max_rows = 1000).
@@ -392,6 +392,25 @@ export async function namHienThi(
     return (data || []).length > 0;
   }));
   return ds.filter((_, i) => co[i]);
+}
+
+// Lý do không ghi được vì có dòng thuộc năm đã khoá, null = được. fys: năm có sẵn trong request;
+// bang + ids: tra năm của các dòng theo id.
+export async function loiGhiNamKhoa(
+  db: ReturnType<typeof createClient>,
+  nguon: { fys: Iterable<unknown> } | { bang: "sale_target" | "quota_thau" | "dot_thau"; ids: number[] },
+): Promise<string | null> {
+  const ds = await dsNam(db);
+  const khoa = ds.filter((n) => n.trang_thai === "da_khoa").map((n) => n.fy);
+  if (!khoa.length) return null;
+  if ("fys" in nguon) return loiNamDaKhoa(nguon.fys, ds);
+  for (let i = 0; i < nguon.ids.length; i += 500) {
+    const { data, error } = await db.schema("shared").from(nguon.bang).select("nam_tai_chinh")
+      .in("id", nguon.ids.slice(i, i + 500)).in("nam_tai_chinh", khoa).limit(1);
+    if (error) throw new Error(error.message);
+    if (data && data.length) return loiNamDaKhoa([data[0].nam_tai_chinh], ds);
+  }
+  return null;
 }
 
 // Đọc các dòng sale_target theo id, chia lô: một lượt lưu có thể quá 1.000 dòng (12 tháng × nhiều
