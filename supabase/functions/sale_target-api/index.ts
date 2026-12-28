@@ -2,7 +2,7 @@ import { getAllowedOrigin, corsHeaders, json as _json } from "../_shared/cors.ts
 import { verifyToken, signToken } from "../_shared/auth.ts";
 import { COL, FIELDS, EDITABLE, ADMIN_EDITABLE, MANAGER_EDITABLE, LAP_EDITABLE, DEMO_BU, PAGE, onlyMonths } from "./config.ts";
 import { thangCuaNam, chonNam, laMaNam, loiSuaTheoNam } from "./nam.ts";
-import { applyScope, scopeParams, readScopeParams, parseGroups, mienScope, auditScopeParams } from "./scope.ts";
+import { applyScope, scopeParams, readScopeParams, parseGroups, mienScope, auditScopeParams, amQuanLyPs, nhomGiaiTrinh } from "./scope.ts";
 import {
   admin, getRev, writeAuditLog, diaBanErr, kiemTraPsThemDiaBan,
   psInfo, buForPs, mienForPs,
@@ -1476,22 +1476,17 @@ Deno.serve(async (req) => {
       const custId = String(payload.customer_id || "").trim();
       const grp = String(payload.grp || "").trim();
       if (!ps || !custId) return json({ ok: false, error: "missing_params" }, 400);
-      if (sess.r === "ps") ps = sess.s;
-      else if (sess.r === "area_manager") {
-        const info = await psInfo(db, ps);
-        if (!info || !mienScope(sess).includes(String(info.area))) return json({ ok: false, error: "out_of_scope" }, 403);
-      } else if (sess.r === "product_manager") {
-        if (grp) {
-          const groups = String(sess.s || "").split(",").map((x: string) => x.trim()).filter(Boolean);
-          if (groups.length && !groups.includes(grp)) return json({ ok: false, error: "out_of_scope" }, 403);
-        }
-      }
-      const gLimits = parseGroups(sess.g);
-      if (gLimits.length && grp && !gLimits.includes(grp)) return json({ ok: false, error: "out_of_scope" }, 403);
+      if (sess.r === "area_manager") {
+        if (!amQuanLyPs(sess, await psInfo(db, ps))) return json({ ok: false, error: "out_of_scope" }, 403);
+      } else if (!["admin", "manager", "product_manager"].includes(sess.r)) ps = sess.s;
+      const nhoms = nhomGiaiTrinh(sess);
+      if (nhoms && grp && !nhoms.includes(grp)) return json({ ok: false, error: "out_of_scope" }, 403);
+      if (nhoms && !nhoms.length) return json({ ok: true, logs: [] });
       let q = db.schema("app_sale").from("giai_trinh")
         .select("id, content, created_by, created_at")
         .eq("ps", ps).eq("customer_id", custId);
       if (grp) q = q.eq("grp", grp);
+      else if (nhoms) q = q.in("grp", nhoms);
       q = q.order("created_at", { ascending: false }).limit(50);
       const { data, error } = await q;
       if (error) throw new Error(error.message);
@@ -1508,31 +1503,24 @@ Deno.serve(async (req) => {
       const tu = new Date(Date.UTC(y, m - 1, 1, -7)).toISOString();
       const den = new Date(Date.UTC(y, m, 1, -7)).toISOString();
       let psList: string[] | null = null;
-      if (sess.r === "ps") psList = [String(sess.s || "")];
-      else if (sess.r === "area_manager") {
+      if (sess.r === "area_manager") {
         const { data: dm, error: dmErr } = await db.schema("shared").from("dm_ps")
-          .select("ps, area").limit(2000);
+          .select("ps, area, bu_code").limit(2000);
         if (dmErr) throw new Error(dmErr.message);
-        const miens = mienScope(sess);
         psList = [...new Set((dm || [])
-          .filter((d: Record<string, unknown>) => miens.includes(String(d.area)))
+          .filter((d: Record<string, unknown>) => amQuanLyPs(sess, d))
           .map((d: Record<string, unknown>) => String(d.ps || "").trim())
           .filter(Boolean))];
-      }
+      } else if (!["admin", "manager", "product_manager"].includes(sess.r)) psList = [String(sess.s || "")];
       if (psList && !psList.length) return json({ ok: true, logs: [] });
-      let grpList: string[] = [];
-      if (sess.r === "product_manager") grpList = parseGroups(sess.s);
-      const gLimits = parseGroups(sess.g);
-      if (gLimits.length) grpList = grpList.length ? grpList.filter((g) => gLimits.includes(g)) : gLimits;
-      if (sess.r === "product_manager" && (parseGroups(sess.s).length || gLimits.length) && !grpList.length) {
-        return json({ ok: true, logs: [] });
-      }
+      const nhoms = nhomGiaiTrinh(sess);
+      if (nhoms && !nhoms.length) return json({ ok: true, logs: [] });
       const logs = await fetchPaged((from, to) => {
         let q = db.schema("app_sale").from("giai_trinh")
           .select("id, ps, customer_id, grp, content, created_by, created_at")
           .gte("created_at", tu).lt("created_at", den);
         if (psList) q = q.in("ps", psList);
-        if (grpList.length) q = q.in("grp", grpList);
+        if (nhoms) q = q.in("grp", nhoms);
         return q.order("id", { ascending: true }).range(from, to);
       });
       return json({ ok: true, logs });
@@ -1546,17 +1534,12 @@ Deno.serve(async (req) => {
       const content = String(payload.content || "").trim();
       if (!ps || !custId || !content) return json({ ok: false, error: "missing_params" }, 400);
       if (sess.r === "ps") ps = sess.s;
-      else if (sess.r === "area_manager") {
-        const info = await psInfo(db, ps);
-        if (!info || !mienScope(sess).includes(String(info.area))) return json({ ok: false, error: "out_of_scope" }, 403);
-      } else if (sess.r === "product_manager") {
-        if (grp) {
-          const groups = String(sess.s || "").split(",").map((x: string) => x.trim()).filter(Boolean);
-          if (groups.length && !groups.includes(grp)) return json({ ok: false, error: "out_of_scope" }, 403);
-        }
+      else if (sess.r === "area_manager" && !amQuanLyPs(sess, await psInfo(db, ps))) {
+        return json({ ok: false, error: "out_of_scope" }, 403);
       }
-      const gLimits = parseGroups(sess.g);
-      if (gLimits.length && grp && !gLimits.includes(grp)) return json({ ok: false, error: "out_of_scope" }, 403);
+      // Người bị giới hạn nhóm phải gửi đúng nhóm; thiếu nhóm cũng là ngoài phạm vi.
+      const nhoms = nhomGiaiTrinh(sess);
+      if (nhoms && !nhoms.includes(grp)) return json({ ok: false, error: "out_of_scope" }, 403);
       const { data, error } = await db.schema("app_sale").from("giai_trinh")
         .insert({ ps, customer_id: custId, grp, content, created_by: sess.n || sess.u })
         .select("id, content, created_by, created_at")

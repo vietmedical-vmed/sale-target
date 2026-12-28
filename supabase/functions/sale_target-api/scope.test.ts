@@ -1,7 +1,7 @@
 // Test logic phạm vi quyền (chạy bằng vitest: `npm test`). scope.ts quyết định mỗi vai trò
 // thấy / sửa được dòng nào — lỗi ở đây là lộ hoặc ghi đè dữ liệu của người khác.
 import { describe, it, expect } from "vitest";
-import { applyScope, scopeParams, readScopeParams, parseGroups } from "./scope.ts";
+import { applyScope, scopeParams, readScopeParams, parseGroups, amQuanLyPs, nhomGiaiTrinh } from "./scope.ts";
 import type { Session } from "../_shared/auth.ts";
 
 // Query builder giả: ghi lại các lời gọi lọc để so sánh.
@@ -105,5 +105,24 @@ describe("scopeParams", () => {
   it("readScopeParams lets only admin/manager pick a BU", () => {
     expect(readScopeParams(sess({ r: "admin" }), { bu: "thnk" }).p_bu).toBe("thnk");
     expect(readScopeParams(sess({ r: "ps", s: "P", b: "chcs" }), { bu: "thnk" }).p_bu).toBe("chcs");
+  });
+});
+
+describe("giải trình", () => {
+  it("area_manager phải đúng cả BU và miền của PS", () => {
+    const am = sess({ r: "area_manager", s: "Miền Bắc, Miền Trung", b: "chcs" });
+    expect(amQuanLyPs(am, { bu_code: "chcs", area: "Miền Trung" })).toBe(true);
+    expect(amQuanLyPs(am, { bu_code: "cttm", area: "Miền Bắc" })).toBe(false);
+    expect(amQuanLyPs(am, { bu_code: "chcs", area: "Miền Nam" })).toBe(false);
+    expect(amQuanLyPs(am, null)).toBe(false);
+    expect(amQuanLyPs(sess({ r: "area_manager", s: "", b: "chcs" }), { bu_code: "chcs", area: "Miền Bắc" })).toBe(false);
+  });
+
+  it("nhóm SP theo vai trò", () => {
+    expect(nhomGiaiTrinh(sess({ r: "admin" }))).toBeNull();
+    expect(nhomGiaiTrinh(sess({ r: "ps", g: "A" }))).toEqual(["A"]);
+    expect(nhomGiaiTrinh(sess({ r: "product_manager", s: "A, B" }))).toEqual(["A", "B"]);
+    expect(nhomGiaiTrinh(sess({ r: "product_manager", s: "A, B", g: "B, C" }))).toEqual(["B"]);
+    expect(nhomGiaiTrinh(sess({ r: "product_manager", s: "" }))).toEqual([]);
   });
 });

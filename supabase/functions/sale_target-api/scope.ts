@@ -26,6 +26,19 @@ function narrowGroups(sess: Session, groups: string[]) {
   return groups.length ? groups.filter((g) => nhoms.includes(g)) : nhoms;
 }
 
+// area_manager phụ trách PS này không: đúng BU và đúng miền trong danh mục PS (dm_ps).
+export function amQuanLyPs(sess: Session, info: Record<string, unknown> | null): boolean {
+  return !!info && String(info.bu_code || "") === sess.b && mienScope(sess).includes(String(info.area));
+}
+
+// Nhóm SP được xem / ghi giải trình. null = mọi nhóm; [] = không nhóm nào
+// (PM chưa được giao nhóm, giống sentinel "__none__" của applyScope).
+export function nhomGiaiTrinh(sess: Session): string[] | null {
+  if (sess.r === "product_manager") return narrowGroups(sess, parseGroups(sess.s));
+  const nhoms = parseGroups(sess.g);
+  return nhoms.length ? nhoms : null;
+}
+
 function eqOrIn(q: ReturnType<SupabaseClient["from"]>, col: string, list: string[]) {
   if (list.length === 0) return q.eq(col, "__none__");
   return list.length > 1 ? q.in(col, list) : q.eq(col, list[0]);
