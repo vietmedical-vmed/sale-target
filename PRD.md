@@ -104,10 +104,10 @@ Mỗi dòng kế hoạch gắn một **Team** (`bu`): **CHCS, CTTM, THNK**, và 
 
 ### 5.1 Đăng nhập / đổi mật khẩu
 1. Người dùng nhập `username` + `password`. Edge `sale_target-login` kiểm trên `shared.users` (bảng dùng chung với portal, order, kpi-review, contract, ccdc).
-2. `password_hash` (SHA-256, có salt nếu có) là gốc; `password_bcrypt` chỉ là cache của app này — phải khớp cả hai. Tài khoản `active = false` bị chặn.
+2. `password_hash` (SHA-256, có salt nếu có) là cách kiểm duy nhất; cột `password_bcrypt` không còn dùng. Tài khoản `active = false` bị chặn.
 3. Khoá khi sai mật khẩu trong 15 phút: 5 lần theo user × IP, 20 lần theo user, 50 lần theo IP.
 4. Token ký HMAC sống **2 giờ**, gia hạn qua `refreshToken`; phiên tối đa **24 giờ** từ lúc đăng nhập. Vai trò/phạm vi đọc lại từ `shared.users` mỗi request.
-5. Đổi mật khẩu: ghi salt + `password_hash` mới, làm mới cache của app này, xoá cache của app khác; yêu cầu đăng nhập lại.
+5. Đổi mật khẩu: ghi salt + `password_hash` mới, xoá `password_hash_v2` để app Đặt hàng tự tạo lại; yêu cầu đăng nhập lại.
 
 ### 5.2 Chu kỳ cập nhật hằng tháng
 1. Admin đặt tháng hiện tại và ngày hạn chót (`shared.app_config`: `current_month`, `deadline_day`).
@@ -381,7 +381,7 @@ Cờ phụ: dồn cuối năm (tốc độ cần > 1,3 × tốc độ TH YTD); �
 ### 9.1 Bảo mật
 - Token HMAC-SHA256 sống 2 giờ, phiên tối đa 24 giờ; server verify chữ ký + `exp` trước mọi action.
 - Khoá đăng nhập theo user × IP / user / IP (§5.1).
-- Mật khẩu: `password_hash` SHA-256 (có salt nếu có) là gốc, `password_bcrypt` là cache.
+- Mật khẩu: `password_hash` SHA-256 (có salt nếu có); cột `password_bcrypt` không còn dùng.
 - **RLS** bật trên mọi bảng; mọi truy cập dữ liệu qua Edge Function dùng service role. 07/11/2026 đã thu hồi quyền anon trên `hoa_don_bovattu_chia` và `giai_trinh`. Sau mỗi migration chạy `supabase/checks/kiem_quyen_anon.sql` (kết quả phải rỗng).
 - DROP + CREATE một RPC phải REVOKE/GRANT lại, nếu không anon gọi được.
 - Repo để public.
