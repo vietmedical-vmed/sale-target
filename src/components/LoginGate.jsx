@@ -17,7 +17,7 @@ export function LoginGate({ onAuth }) {
     ({
       invalid: 'Sai tài khoản hoặc mật khẩu',
       unauthorized: 'Phiên hết hạn',
-      weak_password: 'Mật khẩu mới phải từ 6 ký tự trở lên',
+      weak_password: 'Mật khẩu mới phải từ 8 ký tự trở lên',
       same_password: 'Mật khẩu mới phải khác mật khẩu hiện tại',
       same_password_client: 'Mật khẩu mới phải khác mật khẩu hiện tại',
       mismatch: 'Xác nhận mật khẩu không khớp',
@@ -44,7 +44,7 @@ export function LoginGate({ onAuth }) {
         setError(msgOf('mismatch'));
         return;
       }
-      if (newPw.length < 6) {
+      if (newPw.length < 8) {
         setError(msgOf('weak_password'));
         return;
       }
@@ -193,7 +193,7 @@ export function LoginGate({ onAuth }) {
             type="password"
             value={newPw}
             onChange={(e) => setNewPw(e.target.value)}
-            placeholder="Mật khẩu mới (tối thiểu 6 ký tự)"
+            placeholder="Mật khẩu mới (tối thiểu 8 ký tự)"
             style={{
               width: '100%',
               padding: '8px 12px',

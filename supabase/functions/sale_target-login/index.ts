@@ -1,6 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
 import { getAllowedOrigin, corsHeaders, json as _json } from "../_shared/cors.ts";
-import { sha256Hex, signToken } from "../_shared/auth.ts";
+import { signToken } from "../_shared/auth.ts";
 
 const MAX_ATTEMPTS = 5;      // username × IP
 const MAX_PER_USER = 20;     // username, mọi IP
@@ -62,7 +62,7 @@ Deno.serve(async (req) => {
   // --- Fetch user ---
   const { data: user, error } = await db
     .schema("shared").from("users")
-    .select("username, password_hash, salt, role, scope, bu, mien, nhom_san_pham, ho_va_ten, active")
+    .select("username, role, scope, bu, mien, nhom_san_pham, ho_va_ten, active")
     .eq("username", username as string)
     .maybeSingle();
 
@@ -73,8 +73,16 @@ Deno.serve(async (req) => {
   }
 
   // --- Verify password ---
-  // password_hash/salt is the one scheme every app that shares shared.users can check.
-  if (!(await passwordMatches(user, String(password)))) {
+  // Passwords are checked and set only through shared.kiem_tra_mat_khau / shared.dat_mat_khau;
+  // this function never reads a hash.
+  const { data: matches, error: checkErr } = await db.schema("shared")
+    .rpc("kiem_tra_mat_khau", { p_username: user.username, p_mat_khau: String(password) });
+  if (checkErr) {
+    // Server failure, not a wrong password: do not count it towards the lockout.
+    console.error("kiem_tra_mat_khau:", checkErr.message);
+    return json({ ok: false, error: "Không kiểm tra được mật khẩu, thử lại sau" }, 500);
+  }
+  if (matches !== true) {
     await recordAttempt(db, user.username, false, ip);
     return json({ ok: false, error: "invalid" }, 401);
   }
@@ -84,22 +92,18 @@ Deno.serve(async (req) => {
 
   // --- Change password ---
   if (newPassword !== undefined && newPassword !== null && newPassword !== "") {
-    if (String(newPassword).length < 6) {
+    if ([...String(newPassword)].length < 8) {
       return json({ ok: false, error: "weak_password" }, 400);
     }
     if (String(newPassword) === String(password)) {
       return json({ ok: false, error: "same_password" }, 400);
     }
-    // Null password_hash_v2 so order-login re-derives it from the new hash. This app no longer
-    // writes password_bcrypt: bcrypt.hash needs a Worker, which Edge Functions do not have, so it
-    // threw here and no password was ever changed.
-    const newSalt = randomSaltHex();
-    const newHash = await sha256Hex(newSalt + ":" + String(newPassword));
-    const { error: upErr } = await db
-      .schema("shared").from("users")
-      .update({ password_hash: newHash, salt: newSalt, password_bcrypt: null, password_hash_v2: null })
-      .eq("username", user.username);
-    if (upErr) return json({ ok: false, error: "update_failed" }, 500);
+    const { error: upErr } = await db.schema("shared")
+      .rpc("dat_mat_khau", { p_username: user.username, p_mat_khau: String(newPassword) });
+    if (upErr) {
+      console.error("dat_mat_khau:", upErr.message);
+      return json({ ok: false, error: "update_failed" }, 500);
+    }
     return json({ ok: true, changed: true });
   }
 
@@ -132,20 +136,6 @@ Deno.serve(async (req) => {
     expiresAt: exp,
   });
 });
-
-async function passwordMatches(
-  user: { password_hash: string | null; salt: string | null },
-  password: string,
-): Promise<boolean> {
-  const toHash = user.salt ? (user.salt + ":" + password) : password;
-  return !!user.password_hash &&
-    (await sha256Hex(toHash)).toLowerCase() === String(user.password_hash).toLowerCase();
-}
-
-function randomSaltHex(): string {
-  return Array.from(crypto.getRandomValues(new Uint8Array(16)))
-    .map((b) => b.toString(16).padStart(2, "0")).join("");
-}
 
 async function recordAttempt(
   db: ReturnType<typeof createClient>,

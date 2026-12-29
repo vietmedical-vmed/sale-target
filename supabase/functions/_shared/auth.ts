@@ -63,8 +63,3 @@ export async function verifyToken(token: string, secret: string): Promise<Sessio
     at: typeof payload.at === "number" ? payload.at : undefined,
   };
 }
-
-export async function sha256Hex(text: string) {
-  const buf = await crypto.subtle.digest("SHA-256", enc.encode(text));
-  return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, "0")).join("");
-}
