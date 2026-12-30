@@ -2665,7 +2665,7 @@ function AppInner({ initialAuth, onLogin }) {
     });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `ke-hoach_${psFilter.length === 0 ? 'all' : psFilter.length === 1 ? psFilter[0].replace(/\s/g, '-') : psFilter.length + 'ps'}_${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `ke-hoach_${psFilter.length === 0 ? 'all' : psFilter.length === 1 ? psFilter[0].replace(/\s/g, '-') : psFilter.length + 'ps'}_${new Date().toLocaleDateString('sv-SE')}.csv`;
     a.click();
   };
   const doiNam = (fy) => {

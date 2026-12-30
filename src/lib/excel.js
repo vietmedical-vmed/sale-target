@@ -7,7 +7,8 @@ export async function loadXLSX() {
   return _XLSX;
 }
 const _ec = (r, c) => _XLSX.utils.encode_cell({ r, c });
-const _today = () => new Date().toISOString().slice(0, 10).replace(/-/g, '');
+// Theo ngày của máy người dùng: toISOString() là giờ UTC, trước 7h sáng ra ngày hôm trước.
+const _today = () => new Date().toLocaleDateString('sv-SE').replace(/-/g, '');
 const _fmt = (ws, r, c, z) => {
   const cell = ws[_ec(r, c)];
   if (cell && cell.v !== '' && cell.v != null) cell.z = z;

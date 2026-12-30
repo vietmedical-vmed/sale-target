@@ -1,11 +1,8 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
 import { getAllowedOrigin, corsHeaders, json as _json } from "../_shared/cors.ts";
 import { signToken } from "../_shared/auth.ts";
+import { ghiLanThu, layIp, LOI_KHOA } from "./gioi_han.ts"; // same file as in the other login functions
 
-const MAX_ATTEMPTS = 5;      // username × IP
-const MAX_PER_USER = 20;     // username, mọi IP
-const MAX_PER_IP = 50;       // IP, mọi username (cả văn phòng có thể chung 1 IP NAT)
-const LOCKOUT_WINDOW_SEC = 15 * 60;
 const TOKEN_TTL_SEC = 2 * 60 * 60;
 
 Deno.serve(async (req) => {
@@ -28,35 +25,14 @@ Deno.serve(async (req) => {
     (Deno.env.get("SERVICE_KEY") || Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")) ?? "",
   );
 
-  const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "";
+  const ip = layIp(req);
 
   // --- Rate limit check ---
-  // Trước đây chỉ khoá theo username: ai biết tên đăng nhập của người khác gõ sai 5 lần là
-  // khoá được họ 15 phút. Nay:
-  //  - username × IP sai >= MAX_ATTEMPTS → khoá cặp đó (người dùng thật ở IP khác vẫn vào);
-  //  - username sai >= MAX_PER_USER từ mọi IP → khoá tài khoản (chặn dò mật khẩu rải IP);
-  //  - IP sai >= MAX_PER_IP với mọi username → khoá IP (chặn dò rải nhiều tài khoản).
-  // IP lấy từ x-forwarded-for; client có thể giả phần đầu header, nên ngưỡng theo username
-  // vẫn là chốt chặn cuối.
-  const since = new Date(Date.now() - LOCKOUT_WINDOW_SEC * 1000).toISOString();
-  const fails = (col: "username" | "ip" | "pair") => {
-    let q = db.schema("app_sale").from("login_attempts")
-      .select("id", { count: "exact", head: true })
-      .eq("success", false)
-      .gte("attempted_at", since);
-    if (col !== "ip") q = q.eq("username", username as string);
-    if (col !== "username") q = ip ? q.eq("ip", ip) : q.is("ip", null);
-    return q.then((r) => r.count ?? 0, () => 0);
-  };
-  const [pairFails, userFails, ipFails] = await Promise.all([
-    fails("pair"), fails("username"), ip ? fails("ip") : Promise.resolve(0),
-  ]);
-  if (pairFails >= MAX_ATTEMPTS || userFails >= MAX_PER_USER || ipFails >= MAX_PER_IP) {
-    return json({
-      ok: false,
-      error: "account_locked",
-      message: "Đăng nhập sai quá nhiều lần. Thử lại sau 15 phút.",
-    }, 429);
+  // The attempt is written first and counted afterwards, so requests sent at the same time
+  // cannot all pass the limit. A wrong password leaves the row; anything else removes it.
+  const attempt = await ghiLanThu(db, String(username), ip);
+  if (attempt.khoa) {
+    return json({ ok: false, error: "account_locked", message: LOI_KHOA }, 429);
   }
 
   // --- Fetch user ---
@@ -66,9 +42,15 @@ Deno.serve(async (req) => {
     .eq("username", username as string)
     .maybeSingle();
 
+  if (error) {
+    // Server failure, not a wrong password: do not count it towards the lockout.
+    await attempt.xoa();
+    console.error("users:", error.message);
+    return json({ ok: false, error: "Không kiểm tra được mật khẩu, thử lại sau" }, 500);
+  }
+
   // Locked accounts (active = false) get the same "invalid" answer as unknown users.
-  if (error || !user || user.active === false) {
-    await recordAttempt(db, username as string, false, ip);
+  if (!user || user.active === false) {
     return json({ ok: false, error: "invalid" }, 401);
   }
 
@@ -79,16 +61,17 @@ Deno.serve(async (req) => {
     .rpc("kiem_tra_mat_khau", { p_username: user.username, p_mat_khau: String(password) });
   if (checkErr) {
     // Server failure, not a wrong password: do not count it towards the lockout.
+    await attempt.xoa();
     console.error("kiem_tra_mat_khau:", checkErr.message);
     return json({ ok: false, error: "Không kiểm tra được mật khẩu, thử lại sau" }, 500);
   }
   if (matches !== true) {
-    await recordAttempt(db, user.username, false, ip);
     return json({ ok: false, error: "invalid" }, 401);
   }
 
   // --- Successful login ---
-  await recordAttempt(db, user.username, true, ip);
+  await attempt.xoa();
+  await recordSuccess(db, user.username, ip);
 
   // --- Change password ---
   if (newPassword !== undefined && newPassword !== null && newPassword !== "") {
@@ -137,14 +120,13 @@ Deno.serve(async (req) => {
   });
 });
 
-async function recordAttempt(
+async function recordSuccess(
   db: ReturnType<typeof createClient>,
   username: string,
-  success: boolean,
   ip: string,
 ) {
   try {
     await db.schema("app_sale").from("login_attempts")
-      .insert({ username, success, ip: ip || null });
+      .insert({ username, success: true, ip: ip || null });
   } catch (_) { /* logging failure is non-fatal */ }
 }

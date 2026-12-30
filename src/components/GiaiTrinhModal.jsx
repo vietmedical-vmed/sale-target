@@ -4,29 +4,41 @@ import { api } from '../api/client.js';
 export let _openGiaiTrinh = null;
 export function setOpenGiaiTrinh(fn) { _openGiaiTrinh = fn; }
 
+const loiGiaiTrinh = (e) => {
+  const m = String((e && e.message) || e);
+  if (m === 'out_of_scope') return 'Nhóm sản phẩm hoặc PS này ngoài phạm vi của bạn.';
+  if (m === 'forbidden') return 'Tài khoản của bạn không được ghi giải trình.';
+  return m;
+};
+
 export function GiaiTrinhModal({ info, onClose, auth }) {
   const [logs, setLogs] = useState([]);
   const [loading, setLoading] = useState(true);
   const [draft, setDraft] = useState('');
   const [saving, setSaving] = useState(false);
+  const [loiTai, setLoiTai] = useState('');
+  // Khớp canEdit của sale_target-api: product_manager chỉ xem.
   const canEdit =
     auth &&
     (auth.role === 'admin' ||
       auth.role === 'manager' ||
       auth.role === 'area_manager' ||
-      auth.role === 'ps' ||
-      auth.role === 'product_manager');
+      auth.role === 'ps');
 
   useEffect(() => {
     if (!info) return;
     setLoading(true);
+    setLoiTai('');
     api('getGiaiTrinh', {
       ps: info.ps,
       customer_id: info.custId,
       grp: info.grp,
     })
       .then((r) => setLogs(r.logs || []))
-      .catch(() => setLogs([]))
+      .catch((e) => {
+        setLogs([]);
+        setLoiTai(loiGiaiTrinh(e));
+      })
       .finally(() => setLoading(false));
   }, [info]);
 
@@ -43,7 +55,7 @@ export function GiaiTrinhModal({ info, onClose, auth }) {
       if (r.entry) setLogs((prev) => [r.entry, ...prev]);
       setDraft('');
     } catch (e) {
-      alert('Lỗi: ' + (e.message || e));
+      alert('Lỗi: ' + loiGiaiTrinh(e));
     }
     setSaving(false);
   };
@@ -119,6 +131,8 @@ export function GiaiTrinhModal({ info, onClose, auth }) {
             <p className="text-[12px] text-slate-400 text-center py-6">
               Đang tải…
             </p>
+          ) : loiTai ? (
+            <p className="text-[12px] text-red-600 text-center py-6">{loiTai}</p>
           ) : logs.length === 0 ? (
             <p className="text-[12px] text-slate-400 text-center py-6">
               Chưa có giải trình nào
