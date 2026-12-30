@@ -2345,6 +2345,7 @@ function AppInner({ initialAuth, onLogin }) {
       viewBu && viewBu !== 'test'
         ? oopRows.filter((r) => r.bu === viewBu)
         : oopRows;
+    const oopDangXem = [];
     for (const r of oopFiltered) {
       if (MONTHS.indexOf(r.mo) < 0) continue;
       if (!inSel(regionFilter, r.region)) continue;
@@ -2352,6 +2353,7 @@ function AppInner({ initialAuth, onLogin }) {
       if (!inSel(custFilter, r.cust)) continue;
       if (!inSel(groupFilter, r.grp)) continue;
       if (!matchSearch(r, q)) continue;
+      oopDangXem.push(r);
       const pr = Number(r.price) || 0;
       const dtActR = Number(r.dtAct) || 0;
       const inYtd = isYtdMonth(r.mo);
@@ -2369,13 +2371,10 @@ function AppInner({ initialAuth, onLogin }) {
     }
     // Cột "Khả dụng FY26" (KD định mức) của waterfall phải khớp TỔNG CỘNG ở màn tổng
     // hợp: quota định mức − toàn bộ TH YTD (kể cả ngoài KH), cộng phần bù để KD định
-    // mức âm của BV tư thành 0.
+    // mức âm của BV tư thành 0. Chỉ bù cho các dòng đang xem: lấy cả dòng ngoài bộ lọc thì
+    // doanh thu ngoài KH của BV tư khác bị cộng vào cột này.
     let kdDmBuDt = 0;
-    const buDm = buKhaDungBvTu(
-      quotaRows.concat(oopFiltered.filter((r) => MONTHS.includes(r.mo))),
-      bvTu,
-      '_qDinhMuc',
-    );
+    const buDm = buKhaDungBvTu(quotaRows.concat(oopDangXem), bvTu, '_qDinhMuc');
     for (const b of buDm.values()) kdDmBuDt += b.dt;
     const grpRank = Array.from(grpYtd.values())
       .filter((e) => e.name && e.kh > 0)
