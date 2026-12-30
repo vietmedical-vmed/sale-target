@@ -38,7 +38,6 @@ export const dotDuThongTin = (d) => !!d && THANG_RE.test(d.thang || '') && hieuL
 // Tải lazy theo nhóm SP qua ctx.taiHopDongNhom (RPC get_quota_hop_dong_nhom). Chỉ tải
 // khi nhóm có đợt đã liên kết HĐ (coHd): không có thì chắc chắn không có liên kết nào.
 const lineKey = (mset, prod, price) => `${mset || ''}||${prod || ''}||${Number(price) || 0}`;
-const ngan = (s, n = 18) => (!s ? '' : s.length > n ? s.slice(0, n - 1) + '…' : s);
 const thangNam = (d) => (d && /^\d{4}-\d{2}/.test(d) ? `${d.slice(5, 7)}/${d.slice(0, 4)}` : '');
 const thangIso = (d) => (d && /^\d{4}-\d{2}/.test(d) ? d.slice(0, 7) : '');
 const soHd = (r) => r.so_hd || r.ma_hd || '';
@@ -100,9 +99,10 @@ function tomTatHopDong(rows) {
   return { co: !!rows, theoDong, theoO, theoDot };
 }
 
-// Nhãn HĐ của 1 đợt: "HĐ <số> · ký mm/yyyy · hết mm/yyyy · phủ a/b SP".
-// soSp = số dòng (SP × mức giá) có quota > 0 trong đợt; undefined thì bỏ phần "phủ".
-export function DotHopDongTag({ info, soSp, gon = false, ghiChu = '' }) {
+// Nhãn HĐ của 1 đợt: "HĐ <số> yyyy-mm – yyyy-mm"; HĐ chưa phủ hết SP thì thêm "a/b SP".
+// soSp = số dòng (SP × mức giá) có quota > 0 trong đợt; undefined thì bỏ phần "a/b SP".
+// gon = bản hẹp trong đầu cột bảng nhập quota; anNgay = ẩn ngày khi ô bên cạnh đã ghi đúng ngày đó.
+export function DotHopDongTag({ info, soSp, gon = false, ghiChu = '', anNgay = false }) {
   if (!info || !info.ds || !info.ds.length) return null;
   const h = info.ds[0];
   const them = info.ds.length - 1;
@@ -113,19 +113,19 @@ export function DotHopDongTag({ info, soSp, gon = false, ghiChu = '' }) {
   const du = soSp == null || phu >= soSp;
   return (
     <span
-      className={`inline-flex items-center gap-1 text-[10.5px] px-1.5 py-0.5 rounded border whitespace-nowrap ${du ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-amber-50 border-amber-200 text-amber-800'}`}
+      className={`inline-flex items-center gap-1 text-[11.5px] px-1.5 py-0.5 rounded border ${gon ? 'max-w-[118px] text-left leading-tight whitespace-normal break-all' : 'flex-wrap md:flex-nowrap md:whitespace-nowrap'} ${du ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-amber-50 border-amber-200 text-amber-800'}`}
       title={`Hợp đồng đã gắn với quota của đợt:\n${title}${ghiChu ? `\n${ghiChu}` : ''}`}
     >
-      <span className="font-semibold">HĐ {ngan(h.soHd, gon ? 14 : 22)}</span>
+      <span className="font-semibold">HĐ {h.soHd}</span>
       {them > 0 && <span>+{them}</span>}
-      {!gon && (h.ngayKy || h.thoiHan) && (
+      {!gon && !anNgay && (h.ngayKy || h.thoiHan) && (
         <span>
-          · {thangIso(h.ngayKy) || '?'} · {thangIso(h.thoiHan) || '?'}
+          {thangIso(h.ngayKy) || '?'} – {thangIso(h.thoiHan) || '?'}
         </span>
       )}
-      {soSp != null && soSp > 0 && (
+      {soSp > 0 && !du && (
         <span>
-          · phủ {Math.min(phu, soSp)}/{soSp} SP
+          {Math.min(phu, soSp)}/{soSp} SP
         </span>
       )}
     </span>
@@ -147,8 +147,8 @@ export function dotsThauCu(dots, quotas) {
 }
 
 // Ô tháng + hiệu lực của MỘT đợt (hoặc đợt đang thêm). Chỉ lưu khi cả hai hợp lệ;
-// thiếu ô nào thì viền đỏ và chưa gửi lên.
-export function DotEditor({ thang, thoiGian, locked, onSave, autoFocus, curMonth, coHd = false, hdTag = null }) {
+// thiếu ô nào thì viền đỏ và chưa gửi lên. gon = bỏ chữ "Tháng thầu" / "Hiệu lực", ô hẹp hơn.
+export function DotEditor({ thang, thoiGian, locked, onSave, autoFocus, curMonth, coHd = false, hdTag = null, gon = false }) {
   const [m, setM] = useState(thang || '');
   const [hl, setHl] = useState(thoiGian == null || thoiGian === '' ? '' : String(Number(thoiGian)));
   useEffect(() => {
@@ -168,14 +168,14 @@ export function DotEditor({ thang, thoiGian, locked, onSave, autoFocus, curMonth
   const het = hetHanDot(m.trim(), hl, coHd);
   const tt = mOk && hlOk ? trangThaiDot(m.trim(), hl, curMonth, undefined, coHd) : null;
   const o = (ok) =>
-    `text-[12px] px-2 py-1 rounded-md border outline-none ${ok ? 'border-slate-200 bg-white focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100' : 'border-red-400 bg-red-50'}`;
+    `text-[12px] ${gon ? 'px-1.5 py-0.5' : 'px-2 py-1'} rounded-md border outline-none ${ok ? 'border-slate-200 bg-white focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100' : 'border-red-400 bg-red-50'}`;
   const keyDown = (e) => {
     if (e.key === 'Enter') e.target.blur();
   };
-  const nhan = 'text-[10.5px] text-slate-500 whitespace-nowrap';
+  const nhan = `${gon ? 'text-[12px] text-slate-600' : 'text-[10.5px] text-slate-500'} whitespace-nowrap`;
   return (
     <span className="inline-flex items-center gap-1">
-      <span className={nhan}>Tháng thầu</span>
+      {!gon && <span className={nhan}>Tháng thầu</span>}
       <input
         value={m}
         onChange={(e) => setM(e.target.value)}
@@ -185,22 +185,22 @@ export function DotEditor({ thang, thoiGian, locked, onSave, autoFocus, curMonth
         autoFocus={autoFocus}
         placeholder="yyyy-mm"
         title="Tháng bắt đầu áp dụng thầu, dạng năm-tháng, ví dụ 2026-07 (bắt buộc)"
-        className={`w-[80px] ${o(mOk)}`}
+        className={`${gon ? 'w-[66px]' : 'w-[80px]'} ${o(mOk)}`}
       />
-      <span className={`${nhan} ml-1`}>Hiệu lực</span>
+      {!gon && <span className={`${nhan} ml-1`}>Hiệu lực</span>}
       <input
         value={hl}
         onChange={(e) => setHl(e.target.value.replace(/[^0-9]/g, ''))}
         onBlur={thu}
         onKeyDown={keyDown}
         disabled={locked}
-        placeholder="vd 24"
+        placeholder={gon ? '?' : 'vd 24'}
         title={
           coHd
             ? 'Số tháng hiệu lực của thầu (bắt buộc). Đợt đã liên kết hợp đồng: hết hạn = tháng thầu + hiệu lực − 1'
             : 'Số tháng hiệu lực của thầu, ví dụ 12, 18, 24 (bắt buộc). Chưa liên kết hợp đồng: hết hạn = tháng thầu + 3 tháng + hiệu lực − 1'
         }
-        className={`w-[46px] text-right ${o(hlOk)}`}
+        className={`${gon ? 'w-[34px]' : 'w-[46px]'} text-right ${o(hlOk)}`}
       />
       <span className={nhan}>tháng</span>
       {het && HIEN_HET_HIEU_LUC && tt === 'het' && (
@@ -240,9 +240,9 @@ export function DotThauPanel({ fy, ps, custId, grp, locked, onThemDot }) {
     soSpDot.get(k).add(lineKey(q.mset, q.prod, q.price));
   }
   const soSpCua = (d) => soSpDot.get(`${d.loai}|${d.dot}`)?.size || 0;
-  const tagDot = (d, ghiChu) => {
+  const tagDot = (d, ghiChu, anNgay) => {
     const info = hd.theoDot.get(`${d.loai}|${d.dot}`);
-    return info ? <DotHopDongTag info={info} soSp={soSpCua(d)} ghiChu={ghiChu} /> : null;
+    return info ? <DotHopDongTag info={info} soSp={soSpCua(d)} ghiChu={ghiChu} anNgay={anNgay} /> : null;
   };
   // HĐ đã phủ đủ mọi SP có quota của đợt VÀ tháng thầu / hạn của đợt trùng HĐ: chỉ hiện nhãn
   // HĐ, không cho sửa. Đợt thiếu tháng / hiệu lực hoặc lệch HĐ thì vẫn hiện ô để sửa.
@@ -269,12 +269,16 @@ export function DotThauPanel({ fy, ps, custId, grp, locked, onThemDot }) {
         </>
       );
     }
+    const trungHd =
+      dotDuThongTin(d) &&
+      dotKhopHopDong(d.thang, d.thoiGian, hd.theoDot.get(`${d.loai}|${d.dot}`)?.ds);
     return (
       <DotEditor
+        gon
         thang={d.thang || ''}
         thoiGian={d.thoiGian ?? ''}
         coHd={!!d.coHd}
-        hdTag={d.coHd ? tagDot(d) : null}
+        hdTag={d.coHd ? tagDot(d, '', trungHd) : null}
         locked={khoa}
         curMonth={CURRENT_MONTH}
         onSave={(t, h) => sua(d.loai, d.dot, t, h)}
@@ -290,6 +294,10 @@ export function DotThauPanel({ fy, ps, custId, grp, locked, onThemDot }) {
   // dòng đợt (quota mới nhập, chưa qua lần tự điền đêm) vẫn hiện để điền.
   const dotsCu = dotsThauCu(all, ctx.quotasByGroup?.get(grpKey(fy, ps, custId, grp)));
   const isAdmin = !!ctx.isAdmin;
+  // Từ 4 đợt trở lên: mỗi loại thầu một hàng, các đợt gióng thẳng cột. Ít hơn: chung một hàng.
+  const nhieuDot = dotsCu.length + chinh.length + bs.length > 3;
+  const khoiLoai = nhieuDot ? 'contents' : 'flex items-start gap-2';
+  const khoiDot = 'flex flex-wrap items-center gap-x-5 gap-y-1 min-h-[26px]';
 
   const run = async (fn) => {
     if (busy) return false;
@@ -318,45 +326,45 @@ export function DotThauPanel({ fy, ps, custId, grp, locked, onThemDot }) {
   };
 
   const hang = (loai, list) => (
-    <div className="flex items-center gap-2 flex-wrap">
-      <span className="text-[10.5px] font-semibold text-blue-800 uppercase tracking-wide whitespace-nowrap">
+    <div className={khoiLoai}>
+      <span className="text-[12px] leading-[26px] font-semibold text-blue-800 whitespace-nowrap">
         {LOAI_LABEL[loai]}
       </span>
-      {list.length === 0 && (
-        <span className="text-[11px] text-slate-400">chưa có đợt nào</span>
-      )}
-      {list.map((d) => (
-        <span key={loai + d.dot} className="inline-flex items-center gap-1">
-          {list.length > 1 && (
-            <span className="text-[10px] text-slate-500 tabular-nums">{`#${d.dot}`}</span>
-          )}
-          {oDot(d, locked || busy)}
-          {!locked && (
-            <button
-              onClick={() =>
-                xoa(loai, d.dot, dotLabel(loai, d.dot, list.length))
-              }
-              title="Xoá đợt này"
-              className="text-slate-300 hover:text-red-600"
-            >
-              <Trash2 size={12} />
-            </button>
-          )}
-        </span>
-      ))}
-      {!locked && onThemDot && (
-        <button
-          onClick={() => {
-            setErr('');
-            onThemDot(loai);
-          }}
-          disabled={busy}
-          title="Thêm đợt: mở bảng nhập quota, điền tháng thầu, hiệu lực và quota rồi lưu một lần"
-          className="text-[11px] font-semibold px-1.5 py-0.5 rounded border border-blue-200 text-blue-700 bg-white hover:bg-blue-50 disabled:opacity-50"
-        >
-          + đợt
-        </button>
-      )}
+      <div className={khoiDot}>
+        {list.length === 0 && locked && <span className="text-[12px] text-slate-500">—</span>}
+        {list.map((d) => (
+          <span key={loai + d.dot} className="inline-flex items-center gap-1">
+            {(list.length > 1 || nhieuDot) && (
+              <span className="text-[12px] font-semibold text-slate-600 tabular-nums">{`#${d.dot}`}</span>
+            )}
+            {oDot(d, locked || busy)}
+            {!locked && (
+              <button
+                onClick={() =>
+                  xoa(loai, d.dot, dotLabel(loai, d.dot, list.length))
+                }
+                title="Xoá đợt này"
+                className="text-slate-300 hover:text-red-600"
+              >
+                <Trash2 size={12} />
+              </button>
+            )}
+          </span>
+        ))}
+        {!locked && onThemDot && (
+          <button
+            onClick={() => {
+              setErr('');
+              onThemDot(loai);
+            }}
+            disabled={busy}
+            title="Thêm đợt: mở bảng nhập quota, điền tháng thầu, hiệu lực và quota rồi lưu một lần"
+            className="text-[11px] font-semibold px-1.5 py-0.5 rounded border border-blue-200 text-blue-700 bg-white hover:bg-blue-50 disabled:opacity-50"
+          >
+            +
+          </button>
+        )}
+      </div>
     </div>
   );
 
@@ -365,56 +373,68 @@ export function DotThauPanel({ fy, ps, custId, grp, locked, onThemDot }) {
     run(() => ctx.deleteDot({ fy, ps, custId, grp, loai: 'cu', dot }));
   };
   const hangCu = () => (
-    <div className="flex items-center gap-2 flex-wrap">
-      <span className="text-[10.5px] font-semibold text-blue-800 uppercase tracking-wide whitespace-nowrap">
+    <div className={khoiLoai}>
+      <span className="text-[12px] leading-[26px] font-semibold text-blue-800 whitespace-nowrap">
         {LOAI_LABEL.cu}
       </span>
-      {dotsCu.length === 0 && <span className="text-[11px] text-slate-400">chưa có quota thầu cũ</span>}
-      {dotsCu.map((d) => (
-        <span key={'cu' + d.dot} className="inline-flex items-center gap-1">
-          {dotsCu.length > 1 && <span className="text-[10px] text-slate-500 tabular-nums">{`#${d.dot}`}</span>}
-          {oDot(d, locked || busy || !d.coQuota)}
-          {d.coQuota && !dotDuThongTin(d) && (
-            <span
-              className="text-[11px] text-amber-700"
-              title="Phần quota thầu cũ này chưa khớp hợp đồng ký trước năm tài chính. Điền tay hoặc xử lý ở tab Kiểm tra thông tin thầu."
-            >
-              chưa khớp HĐ
-            </span>
-          )}
-          {!locked && isAdmin && !d.coQuota && d.coDong && (
-            <button
-              onClick={() => xoaCu(d.dot, dotLabel('cu', d.dot, dotsCu.length))}
-              title="Xoá đợt thầu cũ đã hết quota (chỉ admin)"
-              className="text-slate-300 hover:text-red-600"
-            >
-              <Trash2 size={12} />
-            </button>
-          )}
-        </span>
-      ))}
-      {!locked && isAdmin && onThemDot && (
-        <button
-          onClick={() => {
-            setErr('');
-            onThemDot('cu');
-          }}
-          disabled={busy}
-          title="Thêm đợt thầu cũ (chỉ admin): mở bảng nhập quota, điền tháng thầu, hiệu lực và quota rồi lưu. Muốn chuyển quota từ đợt khác thì giảm ở đợt đó cùng lúc."
-          className="text-[11px] font-semibold px-1.5 py-0.5 rounded border border-blue-200 text-blue-700 bg-white hover:bg-blue-50 disabled:opacity-50"
-        >
-          + đợt
-        </button>
-      )}
+      <div className={khoiDot}>
+        {dotsCu.length === 0 && (locked || !isAdmin) && <span className="text-[12px] text-slate-500">—</span>}
+        {dotsCu.map((d) => (
+          <span key={'cu' + d.dot} className="inline-flex items-center gap-1">
+            {(dotsCu.length > 1 || nhieuDot) && (
+              <span className="text-[12px] font-semibold text-slate-600 tabular-nums">{`#${d.dot}`}</span>
+            )}
+            {oDot(d, locked || busy || !d.coQuota)}
+            {d.coQuota && !dotDuThongTin(d) && (
+              <span
+                className="text-[11px] text-amber-700"
+                title="Phần quota thầu cũ này chưa khớp hợp đồng ký trước năm tài chính. Điền tay hoặc xử lý ở tab Kiểm tra thông tin thầu."
+              >
+                chưa khớp HĐ
+              </span>
+            )}
+            {!locked && isAdmin && !d.coQuota && d.coDong && (
+              <button
+                onClick={() => xoaCu(d.dot, dotLabel('cu', d.dot, dotsCu.length))}
+                title="Xoá đợt thầu cũ đã hết quota (chỉ admin)"
+                className="text-slate-300 hover:text-red-600"
+              >
+                <Trash2 size={12} />
+              </button>
+            )}
+          </span>
+        ))}
+        {!locked && isAdmin && onThemDot && (
+          <button
+            onClick={() => {
+              setErr('');
+              onThemDot('cu');
+            }}
+            disabled={busy}
+            title="Thêm đợt thầu cũ (chỉ admin): mở bảng nhập quota, điền tháng thầu, hiệu lực và quota rồi lưu. Muốn chuyển quota từ đợt khác thì giảm ở đợt đó cùng lúc."
+            className="text-[11px] font-semibold px-1.5 py-0.5 rounded border border-blue-200 text-blue-700 bg-white hover:bg-blue-50 disabled:opacity-50"
+          >
+            +
+          </button>
+        )}
+      </div>
     </div>
   );
 
   const soThieu = all.filter((d) => d.loai !== 'cu' && !dotDuThongTin(d)).length;
   return (
-    <div className="flex flex-col gap-1.5">
-      {hangCu()}
-      {hang('chinh', chinh)}
-      {hang('bo_sung', bs)}
+    <div className="flex-1 min-w-0">
+      <div
+        className={
+          nhieuDot
+            ? 'grid grid-cols-[max-content_1fr] gap-x-3 gap-y-1'
+            : 'flex flex-wrap items-start gap-x-7 gap-y-1'
+        }
+      >
+        {hangCu()}
+        {hang('chinh', chinh)}
+        {hang('bo_sung', bs)}
+      </div>
       {soThieu > 0 && (
         <span className="text-[11px] text-red-600">
           {soThieu} đợt chưa đủ tháng thầu / hiệu lực — chưa nhập được quota cho đợt đó.
@@ -826,9 +846,9 @@ export function QuotaThauModal({
                       className={`px-2 py-1 text-slate-700 border-b border-r border-slate-100 max-w-[240px] ${doiSp ? '' : 'text-slate-400'}`}
                       title={`${line.mset ? line.mset + ' · ' : ''}${line.prod}`}
                     >
-                      <div className="truncate">{doiSp ? line.prod : '↳'}</div>
+                      <div className="break-words leading-snug">{doiSp ? line.prod : '↳'}</div>
                       {doiSp && line.mset && line.mset !== line.prod && (
-                        <div className="truncate text-[10px] text-slate-400">
+                        <div className="break-words text-[11px] text-slate-500">
                           {line.mset}
                         </div>
                       )}
@@ -982,7 +1002,7 @@ function ChipHopDong({ hd, lk, cols, qtyCua, mo, onClick }) {
       title={`${hds.join('\n')}\nĐã gắn ${fmtInt(qLk)}/${fmtInt(qOn)} quota on hand. Bấm để ${mo ? 'thu gọn' : 'xem từng dòng hợp đồng'}.`}
       className={`inline-flex items-center gap-1 text-[11px] px-1.5 py-0.5 rounded border ${du ? 'bg-emerald-50 border-emerald-200 text-emerald-800 hover:bg-emerald-100' : 'bg-amber-50 border-amber-200 text-amber-800 hover:bg-amber-100'}`}
     >
-      <span className="font-semibold">{hds.length > 1 ? `${hds.length} HĐ` : ngan(hds[0])}</span>
+      <span className="font-semibold">{hds.length > 1 ? `${hds.length} HĐ` : hds[0]}</span>
       {!du && <span>· {Math.round(tyLe * 100)}%</span>}
       {lech && <span className="text-red-600" title="Có liên kết lệch cửa sổ (thầu cũ ↔ HĐ ký trong năm)">⚠</span>}
       <span className="text-slate-400">{mo ? '▴' : '▾'}</span>
@@ -1066,12 +1086,13 @@ function ChiTietHopDong({ links, cols }) {
 
 // Ô quota trên dòng sản phẩm. Có bảng quota mới thì bấm vào mở modal nhập theo
 // mức giá và theo đợt; chưa có thì rơi về ô sửa tại chỗ như trước.
-export function QuotaCell({ value, pending, width, onOpen }) {
+export function QuotaCell({ value, pending, width, onOpen, rowSpan }) {
   // Quota chỉ nhập qua modal theo mức giá × đợt (shared.quota_thau). Không có
   // onOpen (chưa nạp xong ngữ cảnh quota) thì chỉ hiện số.
   if (!onOpen) {
     return (
       <td
+        rowSpan={rowSpan}
         className="px-1.5 py-1.5 text-[12px] text-right tabular-nums text-slate-700 border-r border-b border-slate-100 bg-blue-50/20"
         style={{ width, minWidth: width }}
       >
@@ -1081,6 +1102,7 @@ export function QuotaCell({ value, pending, width, onOpen }) {
   }
   return (
     <td
+      rowSpan={rowSpan}
       onClick={onOpen}
       title="Bấm để nhập quota theo mức giá và theo đợt thầu"
       className={`px-1.5 py-1.5 text-[12px] text-right tabular-nums border-r border-b border-slate-100 cursor-pointer hover:bg-emerald-50/60 ${pending ? 'bg-amber-50' : 'bg-blue-50/20'}`}

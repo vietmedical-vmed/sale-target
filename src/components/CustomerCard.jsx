@@ -1,13 +1,13 @@
 import React, { useState, useMemo, useContext } from 'react';
 import { ChevronDown, ChevronRight, Plus, Trash2 } from './icons.jsx';
-import { CURRENT_MONTH, MASK_MONEY, MONTHS, NHAN_KD_DM, NO_MSET, isYtdMonth, duKienThang } from '../config/constants.js';
-import { fmtTy3, moneyTy3 } from '../lib/format.js';
+import { CURRENT_MONTH, MONTHS, NO_MSET, isYtdMonth, duKienThang } from '../config/constants.js';
 import { Modal } from './Modal.jsx';
 import { ProductGroupSection } from './ProductGroupSection.jsx';
 import { ProductPickerForm } from './AddProduct.jsx';
 import { QuotaThauCtx, grpKey, prodKey } from './QuotaThau.jsx';
 import { trangThaiDot, quotaHetHanChuaBan, banTheoThang, dinhMucQuota } from '../lib/quota.js';
 import { OopBlock, OopChip } from './OopBlock.jsx';
+import { CotSo } from './CotSo.jsx';
 import { LoaiBvTag } from './LoaiBvTag.jsx';
 
 
@@ -145,16 +145,16 @@ export const CustomerCard = React.memo(function CustomerCard({
     };
   }, [groups, quotaCtx, custId, loaiBv]);
   return (
-    <div className="bg-white rounded-lg border border-slate-200 mb-3 shadow-sm cust-wrap">
+    <div className="bg-white rounded-lg border border-slate-200 mb-2 shadow-sm cust-wrap">
       <div className="flex items-stretch sticky-cust">
         <button
           onClick={onToggle}
           className="flex-1 min-w-0 flex items-stretch text-left"
         >
-          <div className="bg-[#1877f2] text-white px-3 py-3 flex flex-col items-center justify-center min-w-[88px]">
-            <div className="text-[11px] opacity-90 font-mono">{custId}</div>
+          <div className="bg-[#1877f2] text-white px-3 py-2 flex flex-col items-center justify-center min-w-[80px]">
+            <div className="text-[12px] font-mono">{custId}</div>
           </div>
-          <div className="flex-1 flex items-center gap-4 px-4 py-3 hover:bg-slate-50/60 min-w-0">
+          <div className="flex-1 flex items-center gap-3 pl-3 py-2 hover:bg-slate-50/60 min-w-0">
             {open ? (
               <ChevronDown size={16} className="text-slate-400 flex-shrink-0" />
             ) : (
@@ -164,68 +164,27 @@ export const CustomerCard = React.memo(function CustomerCard({
               />
             )}
             <div className="flex-1 min-w-0 flex items-center gap-2">
-              <h3 className="text-[14px] font-semibold text-slate-900 truncate">
+              <h3 className="text-[14px] font-semibold text-slate-900">
                 {customer}
               </h3>
               <LoaiBvTag loaiBv={loaiBv} />
               {oop && <OopChip oop={oop} />}
             </div>
-            <div className="hidden md:flex items-center gap-5 flex-shrink-0">
-              <div className="text-right">
-                <div className="text-[10px] uppercase tracking-wide text-slate-400">
-                  Target đầu năm
-                </div>
-                <div className="text-[13px] font-semibold tabular-nums text-slate-700">
-                  {moneyTy3(stats.dt)}
-                </div>
-              </div>
-              <div className="text-right">
-                <div className="text-[10px] uppercase tracking-wide text-slate-400">
-                  Dthu dự kiến
-                </div>
-                <div className="text-[13px] font-semibold tabular-nums text-blue-700">
-                  {moneyTy3(stats.dtUpd)}
-                </div>
-              </div>
-              <div className="text-right min-w-[60px]">
-                <div className="text-[10px] uppercase tracking-wide text-slate-400">
-                  Chênh lệch
-                </div>
-                <div
-                  className={`text-[13px] font-semibold tabular-nums ${stats.chenh > 0 ? 'text-emerald-700' : stats.chenh < 0 ? 'text-red-600' : 'text-slate-400'}`}
-                >
-                  {stats.chenh === 0
-                    ? '—'
-                    : MASK_MONEY
-                      ? '•••'
-                      : (stats.chenh > 0 ? '+' : '') + fmtTy3(stats.chenh)}
-                </div>
-              </div>
-              <div className="text-right min-w-[60px]">
-                <div className="text-[10px] uppercase tracking-wide text-slate-400">
-                  KH còn lại
-                </div>
-                <div className="text-[13px] font-semibold tabular-nums text-slate-700">
-                  {moneyTy3(stats.khLeftDt)}
-                </div>
-              </div>
-              <div className="text-right min-w-[60px]">
-                <div className="text-[10px] uppercase tracking-wide text-slate-400">
-                  {NHAN_KD_DM}
-                </div>
-                <div
-                  className={`text-[13px] font-semibold tabular-nums ${stats.quotaAvailDt > 0 ? 'text-orange-600' : stats.quotaAvailDt < 0 ? 'text-red-600' : 'text-slate-400'}`}
-                >
-                  {moneyTy3(stats.quotaAvailDt)}
-                </div>
-              </div>
-            </div>
+            <CotSo
+              dt={stats.dt}
+              dtUpd={stats.dtUpd}
+              conLai={stats.khLeftDt}
+              khaDung={stats.quotaAvailDt}
+            />
           </div>
         </button>
         {
           // Nút thêm sản phẩm cho CHÍNH khách hàng này (không phải mở panel chọn lại KH).
-          ((canEdit && catIdx) || isAdmin) && (
-            <div className="flex items-center gap-1.5 pr-3 pl-1">
+          // Không có quyền thì chừa ô trống cùng bề rộng để cột số vẫn thẳng với tên cột.
+          !((canEdit && catIdx) || isAdmin) ? (
+            <div className="hidden md:block w-[104px] shrink-0" />
+          ) : (
+            <div className="w-[104px] shrink-0 flex items-center justify-end gap-1 pr-2">
               {canEdit && catIdx && (
                 <button
                   onClick={() => setAdding(true)}
@@ -233,7 +192,7 @@ export const CustomerCard = React.memo(function CustomerCard({
                   className="flex items-center gap-1 px-2.5 py-1.5 text-[12px] font-semibold rounded-md border whitespace-nowrap border-emerald-200 text-emerald-700 hover:bg-emerald-50"
                 >
                   <Plus size={14} />
-                  Thêm SP
+                  SP
                 </button>
               )}
               {

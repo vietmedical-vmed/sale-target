@@ -41,6 +41,8 @@ export const Ban = Ic([
   'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20Z',
   'm4.9 4.9 14.2 14.2',
 ]);
+export const TrendingUp = Ic(['m22 7-8.5 8.5-5-5L2 17', 'M16 7h6v6']);
+export const TrendingDown = Ic(['m22 17-8.5-8.5-5 5L2 7', 'M16 17h6v-6']);
 export const ChevronDown = Ic(['m6 9 6 6 6-6']);
 export const ChevronUp = Ic(['m6 15 6-6 6 6']);
 export const ChevronRight = Ic(['m9 6 6 6-6 6']);
