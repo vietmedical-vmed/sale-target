@@ -117,6 +117,11 @@ export function DetailScrollBox({ children, scrollRef }) {
       box.style.setProperty('--detail-cust-h', custH + 'px');
       box.style.setProperty('--detail-grp-h', grpH + 'px');
       box.style.setProperty('--detail-vw', vw + 'px');
+      // Thanh cuộn ngang giả chỉ hiện khi bảng rộng hơn khung. So bảng với vw vừa đặt, không so
+      // scrollWidth với clientWidth: hai số đó đổi theo chính thanh cuộn và lệch 1–2px do làm
+      // tròn khi phóng màn hình, làm thanh cuộn bật tắt liên tục và bảng nhảy lên xuống.
+      const bangTran = Array.from(box.querySelectorAll('.tbl-ct')).some((t) => t.offsetWidth > vw);
+      box.classList.toggle('cuon-ngang', bangTran);
       if (cover) {
         cover.style.display = hasOverflow ? '' : 'none';
         cover.style.width = rightPad + 'px';

@@ -505,10 +505,6 @@ export const ProductGroupSection = React.memo(function ProductGroupSection({
     const box = sb.closest('.detail-box');
     if (!box) return;
     const spacer = sb.firstElementChild;
-    // Bảng vừa khung thì ẩn hẳn thanh cuộn ngang giả, khỏi chừa khoảng trống
-    const doiHien = () => {
-      sb.style.display = box.scrollWidth > box.clientWidth + 1 ? '' : 'none';
-    };
     // Chỉ đồng bộ theo chiều người dùng đang kéo; đồng bộ 2 chiều cùng lúc làm
     // sự kiện scroll trễ 1 frame của bên kia kéo ngược về vị trí cũ -> giật.
     let driver = 'box';
@@ -526,7 +522,6 @@ export const ProductGroupSection = React.memo(function ProductGroupSection({
       if (box.__pinHoriz) box.__pinHoriz();
     };
     const measure = () => {
-      doiHien();
       const w = box.scrollWidth - box.clientWidth + sb.clientWidth + 'px';
       if (spacer && spacer.style.width !== w) spacer.style.width = w;
       const sbH = Math.ceil(sb.getBoundingClientRect().height) + 'px';
