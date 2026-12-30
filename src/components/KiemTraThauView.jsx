@@ -730,6 +730,14 @@ export function KiemTraThauView({
               Gắn HĐ lần cuối {new Date(lanGan.luc).toLocaleString('vi-VN')}
             </span>
           )}
+          {lanGan && lanGan.tay_mo_coi > 0 && (
+            <span
+              className="text-[11px] font-medium text-amber-700"
+              title="Dòng hợp đồng đã gắn tay không còn sau lần nạp hợp đồng mới, và không tìm được dòng cùng hợp đồng, cùng sản phẩm để nối lại. Các quota này không được gắn tự động cho tới khi gắn lại hoặc gỡ liên kết."
+            >
+              {lanGan.tay_mo_coi} liên kết gắn tay bị mất hợp đồng
+            </span>
+          )}
           {xuatQuota && (
             <button
               onClick={xuatQuota.onXuat}

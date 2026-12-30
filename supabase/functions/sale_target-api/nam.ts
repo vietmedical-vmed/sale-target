@@ -58,3 +58,24 @@ export function loiSuaTheoNam(
   }
   return null;
 }
+
+// Lý do không lưu được một mục của setAppConfig, null = được lưu. Cả hệ thống đọc các khoá này: tháng
+// hiện tại sai làm hỏng số KH update và việc chụp kế hoạch, nên chỉ nhận tháng của năm đang chạy.
+// Chuyển sang năm mới đi qua chuyenNam. Khoá do hàm trong database tự ghi thì không sửa ở đây.
+export function loiCauHinh(key: string, value: unknown, ds: NamTaiChinh[]): string | null {
+  if (key === "current_month") {
+    const fy = chonNam(undefined, ds);
+    if (!fy) return "Chưa có năm tài chính nào đang chạy.";
+    return typeof value === "string" && thangCuaNam(fy).includes(value)
+      ? null : `Tháng hiện tại phải nằm trong ${fy}, là năm đang chạy.`;
+  }
+  if (key === "deadline_day") {
+    return typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= 28
+      ? null : "Hạn chót phải là ngày từ 1 đến 28.";
+  }
+  if (key === "help_content") {
+    return typeof value === "string" && value.length <= 100_000
+      ? null : "Nội dung hướng dẫn phải là chữ, tối đa 100.000 ký tự.";
+  }
+  return "Không có cấu hình này: " + key.slice(0, 50);
+}

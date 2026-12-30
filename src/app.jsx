@@ -692,7 +692,8 @@ function AppInner({ initialAuth, onLogin }) {
         setGanLanCuoi(k);
         setNotice(
           `Đã gắn ${k.them || 0} liên kết quota ↔ hợp đồng: ` +
-            `${k.so_dong_quota_co_lien_ket || 0} dòng quota, ${k.so_dong_hd_co_lien_ket || 0} dòng hợp đồng.`,
+            `${k.so_dong_quota_co_lien_ket || 0} dòng quota, ${k.so_dong_hd_co_lien_ket || 0} dòng hợp đồng.` +
+            (k.tay_mo_coi ? ` Có ${k.tay_mo_coi} liên kết gắn tay không nối lại được, cần gắn lại.` : ''),
         );
       }
     } catch (e) {

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { thangCuaNam, chonNam, loiNamDaKhoa, loiSuaTheoNam, NAM_MAC_DINH } from "./nam.ts";
+import { thangCuaNam, chonNam, loiCauHinh, loiNamDaKhoa, loiSuaTheoNam, NAM_MAC_DINH } from "./nam.ts";
 import { onlyMonths } from "./config.ts";
 
 describe("thangCuaNam", () => {
@@ -94,5 +94,34 @@ describe("loiSuaTheoNam", () => {
 
   it("works before the lock column exists", () => {
     expect(loiSuaTheoNam("ps", ["rev"], "chcs", { fy: "FY27", trang_thai: "dang_lap" })).toBeNull();
+  });
+});
+
+describe("loiCauHinh", () => {
+  const ds = [{ fy: "FY26", trang_thai: "da_khoa" }, { fy: "FY27", trang_thai: "dang_chay" }, { fy: "FY28", trang_thai: "dang_lap" }];
+
+  it("only accepts a current month inside the running year", () => {
+    expect(loiCauHinh("current_month", "2027-04", ds)).toBeNull();
+    expect(loiCauHinh("current_month", "2028-03", ds)).toBeNull();
+    for (const v of ["2027-03", "2028-04", "2027-4", "2027-13", "", null, undefined, 202704, ["2027-04"]]) {
+      expect(loiCauHinh("current_month", v, ds)).toMatch("FY27");
+    }
+    expect(loiCauHinh("current_month", "2027-04", [])).toMatch("đang chạy");
+  });
+
+  it("only accepts a deadline day from 1 to 28", () => {
+    for (const v of [1, 5, 28]) expect(loiCauHinh("deadline_day", v, [])).toBeNull();
+    for (const v of [0, 29, 5.5, NaN, "5", null, true]) expect(loiCauHinh("deadline_day", v, [])).toMatch("1 đến 28");
+  });
+
+  it("only accepts text as help content", () => {
+    expect(loiCauHinh("help_content", "", [])).toBeNull();
+    for (const v of [null, {}, 1, "x".repeat(100_001)]) expect(loiCauHinh("help_content", v, [])).toMatch("phải là chữ");
+  });
+
+  it("refuses keys written by the database functions and unknown keys", () => {
+    for (const k of ["sale_target_epoch", "gan_quota_hop_dong_lan_cuoi", "la", "__proto__"]) {
+      expect(loiCauHinh(k, "x", [])).toMatch("Không có cấu hình");
+    }
   });
 });

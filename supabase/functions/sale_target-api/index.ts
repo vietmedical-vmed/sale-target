@@ -1,7 +1,7 @@
 import { getAllowedOrigin, corsHeaders, json as _json } from "../_shared/cors.ts";
 import { verifyToken, signToken } from "../_shared/auth.ts";
 import { COL, FIELDS, EDITABLE, ADMIN_EDITABLE, MANAGER_EDITABLE, LAP_EDITABLE, DEMO_BU, PAGE, onlyMonths } from "./config.ts";
-import { thangCuaNam, chonNam, laMaNam, loiSuaTheoNam } from "./nam.ts";
+import { thangCuaNam, chonNam, laMaNam, loiSuaTheoNam, loiCauHinh } from "./nam.ts";
 import { applyScope, scopeParams, readScopeParams, parseGroups, mienScope, auditScopeParams, amQuanLyPs, nhomGiaiTrinh } from "./scope.ts";
 import {
   admin, getRev, writeAuditLog, diaBanErr, kiemTraPsThemDiaBan,
@@ -1399,6 +1399,8 @@ Deno.serve(async (req) => {
       if (sess.r !== "admin") return json({ ok: false, error: "forbidden" }, 403);
       const key = String(payload.key || "").trim();
       if (!key) return json({ ok: false, error: "missing_key" }, 400);
+      const loi = loiCauHinh(key, payload.value, key === "current_month" ? await dsNam(db) : []);
+      if (loi) return json({ ok: false, error: loi }, 400);
       const { error } = await db.schema("shared").from("app_config")
         .upsert({ key, value: payload.value, updated_at: new Date().toISOString() }, { onConflict: "key" });
       if (error) throw new Error(error.message);
