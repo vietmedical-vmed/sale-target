@@ -29,6 +29,7 @@ import { KiemTraThauView } from './components/KiemTraThauView.jsx';
 import { SoSanhGiaView } from './components/SoSanhGiaView.jsx';
 import { SoSanhKeHoachView } from './components/SoSanhKeHoachView.jsx';
 import { TeamSummaryBar } from './components/TeamBar.jsx';
+import { NhanCot } from './components/CotSo.jsx';
 import { AccountBar, ThYtdBar, GroupRankCard } from './components/StatBars.jsx';
 import { WaterfallChart } from './components/Charts.jsx';
 import { useStickyBars, DetailScrollBox } from './hooks/useLayout.jsx';
@@ -3238,6 +3239,14 @@ function AppInner({ initialAuth, onLogin }) {
         ) : (
           <React.Fragment>
             <DetailScrollBox scrollRef={scrollContainerRef}>
+              {/* Tên 5 cột số: ghi một lần, dính ở đầu danh sách khi cuộn. Ẩn khi chưa mở BU nào. */}
+              {tree.length > 0 && (viewBu || !canSwitchTeam(auth.role) || teamOpen.size > 0) && (
+                <div className="sticky-lab hidden md:flex items-center h-[28px] bg-white border border-slate-200 rounded-md shadow-sm">
+                  <span className="flex-1" />
+                  <NhanCot />
+                  <span className="w-[103px] shrink-0" />
+                </div>
+              )}
               {canEdit &&
                 pendingCusts.map((c) => (
                   <NewCustomerCard
@@ -3356,8 +3365,8 @@ function AppInner({ initialAuth, onLogin }) {
                               <span className="text-[14px] font-bold text-slate-800">
                                 {t.label}
                               </span>
-                              <span className="text-[12px] text-slate-500 tabular-nums">
-                                {custs.length}KH
+                              <span className="text-[12px] text-slate-600 tabular-nums">
+                                {custs.length} khách hàng
                               </span>
                               <div className="flex-1" />
                               {

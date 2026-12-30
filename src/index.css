@@ -73,7 +73,7 @@ table thead th { text-align: center !important; }
 .fake-scrollbar-wrap {
   position: sticky;
   z-index: 21;
-  top: calc(var(--detail-cust-h, 0px) + var(--detail-grp-h, 0px));
+  top: calc(var(--detail-lab-h, 0px) + var(--detail-cust-h, 0px) + var(--detail-grp-h, 0px));
   overflow-x: auto;
   overflow-y: hidden;
   background: #f0f2f5;
@@ -101,11 +101,12 @@ table thead th { text-align: center !important; }
 .summary-sb::-webkit-scrollbar-thumb { background: #ccd0d5; border-radius: 4px; }
 .summary-sb::-webkit-scrollbar-track { background: transparent; }
 
-.detail-box .sticky-cust { top: 0; z-index: 25; }
-.detail-box .sticky-grp { top: var(--detail-cust-h, 0px); z-index: 23; }
+.detail-box .sticky-lab { position: sticky; top: 0; z-index: 26; }
+.detail-box .sticky-cust { top: var(--detail-lab-h, 0px); z-index: 25; }
+.detail-box .sticky-grp { top: calc(var(--detail-lab-h, 0px) + var(--detail-cust-h, 0px)); z-index: 23; }
 .detail-box thead {
   position: sticky;
-  top: calc(var(--detail-cust-h, 0px) + var(--detail-grp-h, 0px) + var(--detail-sb-h, 0px));
+  top: calc(var(--detail-lab-h, 0px) + var(--detail-cust-h, 0px) + var(--detail-grp-h, 0px) + var(--detail-sb-h, 0px));
   z-index: 20;
 }
 /* Bảng Ngoài kế hoạch nằm trong khung cuộn ngang riêng: thead dính sẽ bị `top` ở trên
@@ -117,6 +118,7 @@ table thead th { text-align: center !important; }
   vertical-align: top !important;
   white-space: pre-line;
 }
+.detail-box .tbl-ct thead th[rowspan] { vertical-align: middle !important; }
 .detail-box .meta-sticky-l { box-sizing: border-box; }
 .detail-box .cust-wrap { min-width: min-content; }
 
@@ -126,3 +128,20 @@ table thead th { text-align: center !important; }
   background-image: linear-gradient(rgba(37, 99, 235, 0.1), rgba(37, 99, 235, 0.1));
 }
 .pres-tbl tbody td:not(:first-child) { cursor: cell; }
+
+/* Bảng Chi tiết: cột cố định, cột Sản phẩm nhận phần rộng còn lại */
+.tbl-ct {
+  --w-gia: 60px; --w-q: 47px; --w-kd: 60px; --w-th: 46px; --w-dt: 60px;
+  width: max(
+    calc(var(--detail-vw, 100vw) - 3px),
+    calc(var(--w-ma) + 210px + var(--w-gia) + 5 * var(--w-q) + var(--w-kd) + 12 * var(--w-th) + 3 * var(--w-dt))
+  );
+}
+@media (min-width: 1700px) {
+  .tbl-ct { --w-gia: 76px; --w-q: 60px; --w-kd: 72px; --w-th: 60px; --w-dt: 78px; }
+}
+.tbl-ct .c-gia { width: var(--w-gia); }
+.tbl-ct .c-q { width: var(--w-q); }
+.tbl-ct .c-kd { width: var(--w-kd); }
+.tbl-ct .c-th { width: var(--w-th); }
+.tbl-ct .c-dt { width: var(--w-dt); }

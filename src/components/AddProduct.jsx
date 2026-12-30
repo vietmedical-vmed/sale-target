@@ -807,7 +807,7 @@ export function AddCustomerModal({
           </div>
           {already && (
             <p className="text-[12px] text-amber-600">
-              Khách hàng này đã có trong kế hoạch — dùng nút “Thêm SP” ở thẻ của
+              Khách hàng này đã có trong kế hoạch — dùng nút “+ SP” ở thẻ của
               họ.
             </p>
           )}

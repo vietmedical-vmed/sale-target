@@ -1,12 +1,25 @@
 import React, { useState, useEffect, useMemo, useRef, useContext, useCallback } from 'react';
-import { ChevronDown, ChevronRight, Trash2, Clock } from './icons.jsx';
+import { CotSo } from './CotSo.jsx';
+import { PsTag } from './LoaiBvTag.jsx';
+import { ChevronDown, ChevronRight, Trash2, Clock, Pencil } from './icons.jsx';
 import { CURRENT_MONTH, MASK_MONEY, MONTHS, MONTH_LABELS, isYtdMonth, duKienThang, HIEN_HET_HIEU_LUC, isKhUpdateLocked } from '../config/constants.js';
 import { fmtInt, fmtTy3, moneyTy3 } from '../lib/format.js';
 import { EditableCell, PriceCell } from './EditableCell.jsx';
-import { QuotaThauCtx, DotThauPanel, QuotaThauModal, QuotaCell, prodKey, grpKey } from './QuotaThau.jsx';
+import { QuotaThauCtx, DotThauPanel, QuotaThauModal, QuotaCell, prodKey, grpKey, dotsThauCu } from './QuotaThau.jsx';
 import { GiaiTrinhModal, _openGiaiTrinh, setOpenGiaiTrinh } from './GiaiTrinhModal.jsx';
 import { trangThaiDot, quotaSanPham, quotaHetHanChuaBan, banTheoThang, dinhMucQuota } from '../lib/quota.js';
 import { LichSuSanPhamModal } from './LichSu.jsx';
+
+// Mảnh nhỏ của đầu bảng: bút = cột sửa được, "/ SL đầu năm" = dòng số thứ hai trong ô tháng.
+const But = () => <Pencil size={10} className="inline ml-1 -mt-0.5" />;
+const DauNam = () => <span className="text-[11px] font-normal text-slate-600"> / SL đầu năm</span>;
+const Th = ({ className = 'text-slate-600', ...p }) => (
+  <th
+    className={`px-1 py-1 text-[11.5px] font-semibold border-r border-b border-slate-200 ${className}`}
+    {...p}
+  />
+);
+const SO_COT = 24; // số cột của bảng .tbl-ct (khớp colgroup)
 
 // ============ PRODUCT ROW ============
 // Inline-edit cho ô sticky (bộ vật tư / sản phẩm) — chỉ dùng cho admin.
@@ -74,6 +87,7 @@ const ProductRow = React.memo(function ProductRow({
   canEditBasePlan,
   onDeleteProduct,
   showBasePlan,
+  codeW,
   productCode,
   conflicts,
   onResolveConflict,
@@ -81,6 +95,7 @@ const ProductRow = React.memo(function ProductRow({
   onEnsureMonthRow,
   onOpenHistory,
 }) {
+  const rs = showBasePlan ? 2 : 1;
   const allRows = useMemo(() => monthly.flatMap((c) => c.rows), [monthly]);
   const anchor = allRows.length ? allRows[0] : null;
   // Quota chỉ đọc từ shared.quota_thau (tách theo mức giá và theo đợt);
@@ -231,37 +246,29 @@ const ProductRow = React.memo(function ProductRow({
     <>
     <tr className={`group hover:bg-slate-50/40${conflictIds ? ' ring-2 ring-inset ring-red-400' : ''}`}>
       <td
-        className="px-3 py-1.5 text-[11.5px] text-slate-500 border-r border-b border-slate-100 sticky left-0 bg-white group-hover:bg-slate-50/40 z-[1]"
-        style={{
-          width: 130,
-          minWidth: 130,
-          maxWidth: 130,
-        }}
+        className="pl-3 pr-1 py-1.5 text-[12px] text-slate-600 border-r border-b border-slate-100 sticky left-0 bg-white group-hover:bg-slate-50/40 z-[1]"
+        rowSpan={rs}
       >
-        <div className="truncate" title={productCode || ''}>
+        <div className="break-words">
           {productCode || ''}
         </div>
       </td>
       <td
-        className="px-3 py-1.5 text-[12px] text-slate-800 border-r border-b border-slate-100 sticky bg-white group-hover:bg-slate-50/40 z-[1] font-medium"
-        style={{
-          width: 220,
-          minWidth: 220,
-          maxWidth: 220,
-          left: 130,
-        }}
+        className="pl-2 pr-2 py-1.5 text-[12.5px] leading-snug text-slate-900 border-r border-b border-slate-100 sticky bg-white group-hover:bg-slate-50/40 z-[1] font-medium"
+        rowSpan={rs}
+        style={{ left: codeW }}
       >
-        <div className="flex items-center gap-1">
+        <div className="flex items-center">
           <div className="flex-1 min-w-0">
             {isAdmin ? (
               <StickyEdit
                 value={product}
                 title={product}
-                className="truncate font-medium"
+                className="font-medium break-words"
                 onSave={(v) => commitIdentity('prod', v)}
               />
             ) : (
-              <div className="truncate" title={product}>
+              <div className="break-words">
                 {product}
               </div>
             )}
@@ -270,7 +277,7 @@ const ProductRow = React.memo(function ProductRow({
             <button
               onClick={() => onOpenHistory({ product, mset, ids: allRows.map((r) => r._row) })}
               title="Xem lịch sử sửa của sản phẩm này"
-              className="shrink-0 text-slate-300 hover:text-emerald-600 opacity-0 group-hover:opacity-100 transition"
+              className="hidden group-hover:block ml-1 shrink-0 text-slate-400 hover:text-emerald-600 "
             >
               <Clock size={13} />
             </button>
@@ -279,7 +286,7 @@ const ProductRow = React.memo(function ProductRow({
             <button
               onClick={handleDelete}
               title="Xóa sản phẩm (mọi tháng)"
-              className="shrink-0 text-slate-300 hover:text-red-600 opacity-0 group-hover:opacity-100 transition"
+              className="hidden group-hover:block ml-1 shrink-0 text-slate-400 hover:text-red-600 "
             >
               <Trash2 size={13} />
             </button>
@@ -287,12 +294,14 @@ const ProductRow = React.memo(function ProductRow({
         </div>
       </td>
       <PriceCell
+        rowSpan={rs}
         value={stats.price}
         pending={pend('price')}
         locked={!canEdit}
         onCommit={commitPrice}
       />
       <QuotaCell
+        rowSpan={rs}
         value={stats.q14}
         width={72}
         onOpen={
@@ -302,6 +311,7 @@ const ProductRow = React.memo(function ProductRow({
         }
       />
       <QuotaCell
+        rowSpan={rs}
         value={stats.qMain}
         width={80}
         onOpen={
@@ -311,6 +321,7 @@ const ProductRow = React.memo(function ProductRow({
         }
       />
       <QuotaCell
+        rowSpan={rs}
         value={stats.qAdd}
         width={72}
         onOpen={
@@ -320,7 +331,8 @@ const ProductRow = React.memo(function ProductRow({
         }
       />
       <td
-        className="px-2 py-1.5 text-[12px] text-right tabular-nums text-slate-700 font-medium border-r border-b border-slate-100 bg-slate-50/60"
+        rowSpan={rs}
+        className="px-1.5 py-1.5 text-[12px] text-right tabular-nums text-slate-700 font-medium border-r border-b border-slate-100 bg-slate-50/60"
         style={{
           width: 90,
         }}
@@ -331,7 +343,8 @@ const ProductRow = React.memo(function ProductRow({
         </span>
       </td>
       <td
-        className="px-2 py-1.5 text-[12px] text-right tabular-nums text-slate-600 border-r border-b border-slate-100 bg-orange-50/40"
+        rowSpan={rs}
+        className="px-1.5 py-1.5 text-[12px] text-right tabular-nums text-slate-600 border-r border-b border-slate-100 bg-orange-50/40"
         style={{
           width: 90,
         }}
@@ -339,38 +352,13 @@ const ProductRow = React.memo(function ProductRow({
         {fmtInt(stats.ytd)}
       </td>
       <td
-        className="px-2 py-1.5 text-[12px] text-right tabular-nums text-slate-700 font-medium border-r border-b border-slate-100 bg-slate-50/60"
+        rowSpan={rs}
+        className="px-1.5 py-1.5 text-[12px] text-right tabular-nums text-slate-700 font-medium border-r border-b border-slate-100 bg-slate-50/60"
         style={{
           width: 110,
         }}
       >
         {fmtInt(stats.quotaAvailable)}
-      </td>
-      {showBasePlan
-        ? MONTHS.map((mo, i) => (
-            <EditableCell
-              key={'b' + mo}
-              value={monthly[i].rev}
-              locked={!canEditBasePlan || (!anchor && monthly[i].rows.length === 0)}
-              pending={canEditBasePlan ? pendDauNam(monthly[i]) : false}
-              width={58}
-              bg={canEditBasePlan && (monthly[i].rows.length > 0 || anchor) ? 'bg-amber-50/50' : 'bg-slate-50/40'}
-              onCommit={canEditBasePlan && (monthly[i].rows.length > 0 || anchor) ? (nv) => commitRevDauNam(i, nv) : undefined}
-            />
-          ))
-        : [
-            <td
-              key="b-collapsed"
-              className="px-1 py-1 border-r border-b border-slate-100 bg-slate-50/40"
-            />,
-          ]}
-      <td
-        className="px-2 py-1.5 text-[12px] text-right tabular-nums font-semibold text-slate-800 border-r border-b border-slate-100 bg-slate-100/70"
-        style={{
-          width: 100,
-        }}
-      >
-        {moneyTy3(stats.dtBase)}
       </td>
       {MONTHS.map((mo, i) => {
         const cell = monthly[i];
@@ -402,7 +390,17 @@ const ProductRow = React.memo(function ProductRow({
         );
       })}
       <td
-        className="px-2 py-1.5 text-[12px] text-right tabular-nums font-semibold text-slate-900 border-r border-b border-slate-100 bg-blue-50/40"
+        rowSpan={rs}
+        className="px-1.5 py-1.5 text-[12px] text-right tabular-nums font-semibold text-slate-800 border-r border-b border-slate-100 bg-slate-100/70"
+        style={{
+          width: 100,
+        }}
+      >
+        {moneyTy3(stats.dtBase)}
+      </td>
+      <td
+        rowSpan={rs}
+        className="px-1.5 py-1.5 text-[12px] text-right tabular-nums font-semibold text-slate-900 border-r border-b border-slate-100 bg-blue-50/40"
         style={{
           width: 100,
         }}
@@ -410,7 +408,8 @@ const ProductRow = React.memo(function ProductRow({
         {moneyTy3(stats.dtUpd)}
       </td>
       <td
-        className={`px-2 py-1.5 text-[12px] text-right tabular-nums font-semibold border-b border-slate-100 ${stats.chenh > 0 ? 'text-emerald-700 bg-emerald-50/40' : stats.chenh < 0 ? 'text-red-600 bg-red-50/40' : 'text-slate-400'}`}
+        rowSpan={rs}
+        className={`px-1.5 py-1.5 text-[12px] text-right tabular-nums font-semibold border-b border-slate-100 ${stats.chenh > 0 ? 'text-emerald-700 bg-emerald-50/40' : stats.chenh < 0 ? 'text-red-600 bg-red-50/40' : 'text-slate-400'}`}
         style={{
           width: 110,
         }}
@@ -422,9 +421,27 @@ const ProductRow = React.memo(function ProductRow({
             : (stats.chenh > 0 ? '+' : '') + fmtTy3(stats.chenh)}
       </td>
     </tr>
+    {showBasePlan && (
+      <tr className="group">
+        {MONTHS.map((mo, i) => {
+          const sua = canEditBasePlan && (monthly[i].rows.length > 0 || !!anchor);
+          return (
+            <EditableCell
+              key={'b' + mo}
+              nho
+              value={monthly[i].rev}
+              locked={!sua}
+              pending={canEditBasePlan ? pendDauNam(monthly[i]) : false}
+              bg={sua ? 'bg-amber-50/50' : 'bg-slate-50/40'}
+              onCommit={sua ? (nv) => commitRevDauNam(i, nv) : undefined}
+            />
+          );
+        })}
+      </tr>
+    )}
     {conflictIds && onResolveConflict && (
       <tr className="bg-red-50">
-        <td colSpan={99} className="px-4 py-2 text-[12px]">
+        <td colSpan={SO_COT} className="px-4 py-2 text-[12px]">
           <span className="text-red-700 font-semibold mr-3">Xung đột</span>
           <span className="text-red-600 mr-4">Người khác đã sửa dòng này trước bạn.</span>
           {allRows.filter((r) => conflictIds.has(r._row)).map((r) => (
@@ -475,6 +492,8 @@ export const ProductGroupSection = React.memo(function ProductGroupSection({
 }) {
   const [open, setOpen] = useState(false);
   const [noteModal, setNoteModal] = useState(false);
+  // Số tháng đã qua: 0 trước năm tài chính, 12 khi đã hết năm
+  const curIdx = MONTHS.filter((m) => m < CURRENT_MONTH).length;
   const grpSbRef = useRef(null);
   useEffect(() => {
     const sb = grpSbRef.current;
@@ -482,6 +501,10 @@ export const ProductGroupSection = React.memo(function ProductGroupSection({
     const box = sb.closest('.detail-box');
     if (!box) return;
     const spacer = sb.firstElementChild;
+    // Bảng vừa khung thì ẩn hẳn thanh cuộn ngang giả, khỏi chừa khoảng trống
+    const doiHien = () => {
+      sb.style.display = box.scrollWidth > box.clientWidth + 1 ? '' : 'none';
+    };
     // Chỉ đồng bộ theo chiều người dùng đang kéo; đồng bộ 2 chiều cùng lúc làm
     // sự kiện scroll trễ 1 frame của bên kia kéo ngược về vị trí cũ -> giật.
     let driver = 'box';
@@ -499,6 +522,7 @@ export const ProductGroupSection = React.memo(function ProductGroupSection({
       if (box.__pinHoriz) box.__pinHoriz();
     };
     const measure = () => {
+      doiHien();
       const w = box.scrollWidth - box.clientWidth + sb.clientWidth + 'px';
       if (spacer && spacer.style.width !== w) spacer.style.width = w;
       const sbH = Math.ceil(sb.getBoundingClientRect().height) + 'px';
@@ -576,9 +600,27 @@ export const ProductGroupSection = React.memo(function ProductGroupSection({
     });
     return withCode.map((x) => ({ ...x.p, _code: x.code }));
   }, [products, catIdx, groupName]);
+  // Cột Mã SP rộng vừa mã dài nhất trong nhóm (66–132px), phần dư dành cho tên SP
+  const codeW = useMemo(() => {
+    const dai = Math.max(0, ...sortedProducts.map((p) => (p._code || '').length));
+    return Math.min(132, Math.max(66, 20 + 6.9 * dai));
+  }, [sortedProducts]);
   // Năm tài chính của nhóm, lấy từ chính dữ liệu đang hiển thị — khoá của đợt thầu.
   const quotaCtx = useContext(QuotaThauCtx);
   const grpFy = groupRows.length ? groupRows[0].fy : '';
+  // Số đợt được cộng vào mỗi cột quota (bỏ đợt chính / bổ sung đã hết hiệu lực, giống quotaSanPham)
+  const soDot = useMemo(() => {
+    const k = grpKey(grpFy, ps, custId || '', groupName);
+    const ds = quotaCtx?.dotsByGroup.get(k) || [];
+    const conHan = (d) =>
+      trangThaiDot(d.thang, d.thoiGian, CURRENT_MONTH, undefined, d.coHd) !== 'het';
+    const dem = (l) => ds.filter((d) => d.loai === l && conHan(d)).length;
+    return {
+      cu: dotsThauCu(ds, quotaCtx?.quotasByGroup?.get(k)).length,
+      chinh: dem('chinh'),
+      bo_sung: dem('bo_sung'),
+    };
+  }, [grpFy, quotaCtx, ps, custId, groupName]);
   // Modal quota ở CẤP NHÓM: bấm ô quota của sản phẩm nào cũng mở cùng một bảng,
   // liệt kê mọi sản phẩm của nhóm -> nhập một lần, lưu một lần.
   const [quotaFocus, setQuotaFocus] = useState(null);
@@ -718,83 +760,28 @@ export const ProductGroupSection = React.memo(function ProductGroupSection({
     <div className="border-t border-slate-200">
       <button
         onClick={() => setOpen(!open)}
-        className="w-full flex items-center gap-2 px-4 py-2 hover:bg-slate-100 text-left sticky-grp"
+        className="w-full flex items-center gap-2 pl-4 py-1.5 hover:bg-slate-100 text-left sticky-grp"
       >
         {open ? (
           <ChevronDown size={14} className="text-slate-600" />
         ) : (
           <ChevronRight size={14} className="text-slate-600" />
         )}
-        <span className="text-[12.5px] font-semibold text-slate-800">
+        <span className="text-[13px] font-semibold text-slate-800">
           {groupName}
         </span>
-        <span className="text-[11px] text-slate-500">
-          · {products.length}SP
+        <span className="text-[12px] text-slate-600">
+          {products.length} SP
         </span>
-        {ps && (
-          <span className="text-[10.5px] font-medium text-sky-700 bg-sky-50 border border-sky-200 rounded px-1.5 py-0.5">
-            PS: {ps}
-          </span>
-        )}
+        <PsTag ps={ps} />
         <div className="flex-1" />
-        <div className="hidden md:flex items-center gap-4 flex-shrink-0 pr-1">
-          <div className="text-right">
-            <div className="text-[9px] uppercase tracking-wide text-slate-400">
-              SL kế hoạch
-            </div>
-            <div className="text-[12px] font-semibold tabular-nums text-slate-700">
-              {fmtInt(gs.plan)}
-            </div>
-          </div>
-          <div className="text-right">
-            <div className="text-[9px] uppercase tracking-wide text-slate-400">
-              Target đầu năm
-            </div>
-            <div className="text-[12px] font-semibold tabular-nums text-slate-700">
-              {moneyTy3(gs.dt)}
-            </div>
-          </div>
-          <div className="text-right">
-            <div className="text-[9px] uppercase tracking-wide text-slate-400">
-              Dthu dự kiến
-            </div>
-            <div className="text-[12px] font-semibold tabular-nums text-blue-700">
-              {moneyTy3(gs.dtUpd)}
-            </div>
-          </div>
-          <div className="text-right min-w-[64px]">
-            <div className="text-[9px] uppercase tracking-wide text-slate-400">
-              Chênh lệch
-            </div>
-            <div
-              className={`text-[12px] font-semibold tabular-nums ${gs.chenh > 0 ? 'text-emerald-700' : gs.chenh < 0 ? 'text-red-600' : 'text-slate-400'}`}
-            >
-              {gs.chenh === 0
-                ? '—'
-                : MASK_MONEY
-                  ? '•••'
-                  : (gs.chenh > 0 ? '+' : '') + fmtTy3(gs.chenh)}
-            </div>
-          </div>
-          <div className="text-right min-w-[56px]">
-            <div className="text-[9px] uppercase tracking-wide text-slate-400">
-              KH còn lại
-            </div>
-            <div className="text-[12px] font-semibold tabular-nums text-slate-700">
-              {moneyTy3(gs.dtUpd - gs.ytdM)}
-            </div>
-          </div>
-          <div className="text-right min-w-[56px]">
-            <div className="text-[9px] uppercase tracking-wide text-slate-400">
-              Quota KD
-            </div>
-            <div
-              className={`text-[12px] font-semibold tabular-nums ${gs.quotaAvailM > 0 ? 'text-orange-600' : gs.quotaAvailM < 0 ? 'text-red-600' : 'text-slate-400'}`}
-            >
-              {moneyTy3(gs.quotaAvailM)}
-            </div>
-          </div>
-        </div>
+        <CotSo
+          dt={gs.dt}
+          dtUpd={gs.dtUpd}
+          conLai={gs.dtUpd - gs.ytdM}
+          khaDung={gs.quotaAvailM}
+        />
+        <span className="w-[96px] shrink-0" />
       </button>
       {open && (
         <React.Fragment>
@@ -810,7 +797,7 @@ export const ProductGroupSection = React.memo(function ProductGroupSection({
               onClose={closeQuota}
             />
           )}
-          <div className="meta-sticky-l px-4 py-2 bg-blue-50/40 border-b border-blue-100 flex flex-wrap items-center gap-x-6 gap-y-2">
+          <div className="meta-sticky-l px-4 py-1.5 bg-blue-50/40 border-b border-blue-100 flex flex-col md:flex-row md:items-start gap-x-6 gap-y-1.5">
             {quotaCtx && grpFy && (
               <DotThauPanel
                 fy={grpFy}
@@ -822,7 +809,7 @@ export const ProductGroupSection = React.memo(function ProductGroupSection({
               />
             )}
             <button
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-semibold rounded-md border border-amber-200 text-amber-700 bg-white hover:bg-amber-50 ml-auto"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[12px] font-semibold rounded-md border border-amber-200 text-amber-700 bg-white hover:bg-amber-50 ml-auto"
               onClick={() => setNoteModal(true)}
             >
               <span className="text-[13px]">📝</span>Giải trình
@@ -841,187 +828,96 @@ export const ProductGroupSection = React.memo(function ProductGroupSection({
           </div>
           <div className="scroll-shadow">
             <table
-              className="border-collapse"
-              style={{
-                tableLayout: 'fixed',
-              }}
+              className="border-separate border-spacing-0 tbl-ct"
+              style={{ tableLayout: 'fixed', '--w-ma': codeW + 'px' }}
             >
+              <colgroup>
+                <col style={{ width: codeW }} />
+                <col />
+                <col className="c-gia" />
+                {/* 4 cột quota + TH YTD */}
+                <col span={5} className="c-q" />
+                <col className="c-kd" />
+                <col span={12} className="c-th" />
+                <col span={3} className="c-dt" />
+              </colgroup>
               <thead>
                 <tr className="bg-white">
-                  <th
-                    rowSpan={2}
-                    className="px-3 py-1.5 text-left text-[10px] font-semibold uppercase tracking-wide text-slate-500 border-r border-b border-slate-200 sticky left-0 bg-white z-[2] align-bottom"
-                    style={{
-                      width: 130,
-                    }}
-                  >
+                  <Th rowSpan={2} className="text-slate-600 sticky left-0 bg-white z-[2]">
                     Mã SP
-                  </th>
-                  <th
+                  </Th>
+                  <Th
                     rowSpan={2}
-                    className="px-3 py-1.5 text-left text-[10px] font-semibold uppercase tracking-wide text-slate-500 border-r border-b border-slate-200 sticky bg-white z-[2] align-bottom"
-                    style={{
-                      width: 220,
-                      left: 130,
-                    }}
+                    className="text-slate-600 sticky bg-white z-[2]"
+                    style={{ left: codeW }}
                   >
                     Sản phẩm
-                  </th>
-                  <th
-                    rowSpan={2}
-                    className="px-2 py-1.5 text-right text-[10px] font-semibold uppercase tracking-wide text-amber-700 border-r border-b border-slate-200 bg-amber-50/40 align-bottom"
-                    style={{
-                      width: 85,
-                    }}
-                  >
-                    Đơn giá ✏
-                  </th>
-                  <th
-                    rowSpan={2}
-                    className="px-1.5 py-1.5 text-right text-[10px] font-semibold uppercase text-blue-700 border-r border-b border-slate-200 bg-blue-50/40 align-bottom"
-                    style={{
-                      width: 72,
-                    }}
-                  >
-                    Quota 1/4 ✏
-                  </th>
-                  <th
-                    rowSpan={2}
-                    className="px-1.5 py-1.5 text-right text-[10px] font-semibold uppercase text-blue-700 border-r border-b border-slate-200 bg-blue-50/40 align-bottom"
-                    style={{
-                      width: 80,
-                    }}
-                  >
-                    Quota thầu chính ✏
-                  </th>
-                  <th
-                    rowSpan={2}
-                    className="px-1.5 py-1.5 text-right text-[10px] font-semibold uppercase text-blue-700 border-r border-b border-slate-200 bg-blue-50/40 align-bottom"
-                    style={{
-                      width: 72,
-                    }}
-                  >
-                    Quota thầu bổ sung ✏
-                  </th>
-                  <th
-                    rowSpan={2}
-                    className="px-2 py-1.5 text-right text-[10px] font-semibold uppercase tracking-wide text-slate-500 border-r border-b border-slate-200 align-bottom"
-                    style={{
-                      width: 90,
-                    }}
-                  >
-                    Tổng Quota
-                  </th>
-                  <th
-                    rowSpan={2}
-                    className="px-2 py-1.5 text-right text-[10px] font-semibold uppercase tracking-wide text-orange-700 border-r border-b border-slate-200 bg-orange-50/40 align-bottom"
-                    style={{
-                      width: 90,
-                    }}
-                  >
+                  </Th>
+                  <Th rowSpan={2} className="text-amber-700 bg-amber-50/40">
+                    Đơn giá
+                    <But />
+                  </Th>
+                  <Th colSpan={4} className="text-blue-700 bg-blue-50/40">
+                    Quota
+                    <But />
+                  </Th>
+                  <Th rowSpan={2} className="text-orange-700 bg-orange-50/40">
                     TH YTD
-                  </th>
-                  <th
-                    rowSpan={2}
-                    className="px-2 py-1.5 text-right text-[10px] font-semibold uppercase tracking-wide text-slate-500 border-r border-b border-slate-200 align-bottom"
-                    style={{
-                      width: 110,
-                    }}
-                  >
-                    Khả dụng FY26
-                  </th>
-                  <th
-                    colSpan={showBasePlan ? 12 : 1}
-                    onClick={() => onToggleBasePlan && onToggleBasePlan()}
-                    className="px-2 py-1 text-center text-[10px] font-bold uppercase tracking-wide text-slate-600 border-r border-b border-slate-200 bg-slate-100/70 cursor-pointer select-none hover:bg-slate-200/70"
-                    title={showBasePlan ? 'Bấm để thu gọn' : 'Bấm để mở rộng'}
-                  >
-                    <span className="inline-flex items-center gap-1">
-                      {showBasePlan ? (
-                        <ChevronDown size={11} />
-                      ) : (
-                        <ChevronRight size={11} />
-                      )}
-                      {showBasePlan
-                        ? canEditBasePlan
-                          ? 'SL Kế hoạch đầu năm ✏'
-                          : 'SL Kế hoạch đầu năm (cố định)'
-                        : 'SL đầu năm'}
-                    </span>
-                  </th>
-                  <th
-                    rowSpan={2}
-                    className="px-2 py-1.5 text-right text-[10px] font-semibold uppercase tracking-wide text-slate-700 border-r border-b border-slate-200 bg-slate-100/70 align-bottom"
-                    style={{
-                      width: 100,
-                    }}
-                  >
-                    DThu KH đầu năm
-                  </th>
-                  <th
-                    colSpan={12}
-                    className="px-2 py-1 text-center text-[10px] font-bold uppercase tracking-wide text-blue-700 border-r border-b border-slate-200 bg-blue-50/50"
-                  >
-                    SL update (quá khứ = thực hiện · từ tháng này = điều chỉnh
-                    ✏)
-                  </th>
-                  <th
-                    rowSpan={2}
-                    className="px-2 py-1.5 text-right text-[10px] font-semibold uppercase tracking-wide text-blue-800 border-r border-b border-slate-200 bg-blue-50/50 align-bottom"
-                    style={{
-                      width: 100,
-                    }}
-                  >
-                    DThu KH Update
-                  </th>
-                  <th
-                    rowSpan={2}
-                    className="px-2 py-1.5 text-right text-[10px] font-semibold uppercase tracking-wide text-red-700 border-b border-slate-200 bg-red-50/30 align-bottom"
-                    style={{
-                      width: 110,
-                    }}
-                  >
-                    Chênh lệch
-                  </th>
+                  </Th>
+                  <Th rowSpan={2}>Khả dụng</Th>
+                  {curIdx > 0 && (
+                    <Th colSpan={curIdx} className="text-teal-700 bg-teal-50/50">
+                      Thực hiện
+                      {showBasePlan && <DauNam />}
+                    </Th>
+                  )}
+                  {curIdx < 12 && (
+                    <Th colSpan={12 - curIdx} className="text-blue-700 bg-blue-50/50">
+                      SL update
+                      <But />
+                      {showBasePlan && <DauNam />}
+                    </Th>
+                  )}
+                  <Th colSpan={3} className="text-slate-700 bg-slate-100/70">
+                    Doanh thu
+                  </Th>
                 </tr>
                 <tr className="bg-white">
-                  {showBasePlan
-                    ? MONTH_LABELS.map((m, i) => (
-                        <th
-                          key={'bh' + m}
-                          className={`px-1 py-1 text-[10px] font-semibold uppercase border-r border-b border-slate-200 text-right text-slate-400 bg-slate-50/40`}
-                          style={{
-                            width: 58,
-                          }}
-                        >
-                          {m}
-                        </th>
-                      ))
-                    : [
-                        <th
-                          key="bh-collapsed"
-                          className="px-1 py-1 border-r border-b border-slate-200 bg-slate-50/40"
-                        />,
-                      ]}
+                  {[
+                    ['Cũ', soDot.cu],
+                    ['Chính', soDot.chinh],
+                    ['B.sung', soDot.bo_sung],
+                    ['Tổng', 0],
+                  ].map(([ten, n]) => (
+                    <Th key={ten} className="text-blue-700 bg-blue-50/40">
+                      {ten}
+                      {n > 1 && <div className="font-normal text-slate-600">{n} đợt</div>}
+                    </Th>
+                  ))}
                   {MONTH_LABELS.map((m, i) => (
-                    <th
-                      key={'uh' + m}
-                      className={`px-1 py-1 text-[10px] font-semibold uppercase border-r border-b border-slate-200 text-right ${MONTHS[i] < CURRENT_MONTH ? 'bg-teal-50/50 text-teal-700' : MONTHS[i] === CURRENT_MONTH ? 'bg-blue-100/50 text-blue-700' : 'text-blue-600 bg-blue-50/30'}`}
-                      style={{
-                        width: 58,
-                      }}
+                    <Th
+                      key={m}
+                      className={
+                        i < curIdx
+                          ? 'text-teal-700 bg-teal-50/50'
+                          : i === curIdx
+                            ? 'text-blue-700 bg-blue-100/50'
+                            : 'text-blue-700 bg-blue-50/30'
+                      }
                     >
                       {m}
-                    </th>
+                    </Th>
                   ))}
+                  <Th className="text-slate-700 bg-slate-100/70">Đầu năm</Th>
+                  <Th className="text-blue-800 bg-blue-50/50">Dự kiến</Th>
+                  <Th className="text-red-700 bg-red-50/30">Chênh</Th>
                 </tr>
               </thead>
               <tbody>
                 <tr className="bg-amber-50/60 font-semibold sticky-total">
                   <td
                     colSpan={2}
-                    className="px-3 py-2 text-[12px] font-bold text-slate-800 border-r border-b border-amber-200 sticky left-0 bg-amber-50 z-[1] uppercase tracking-wide"
-                    style={{ width: 350, minWidth: 350 }}
+                    className="px-3 py-2 text-[12px] font-bold text-slate-800 border-r border-b border-amber-200 sticky left-0 bg-amber-50 z-[1] "
                   >
                     Tổng cộng
                   </td>
@@ -1030,80 +926,65 @@ export const ProductGroupSection = React.memo(function ProductGroupSection({
                     style={{ width: 85 }}
                   />
                   <td
-                    className="px-2 py-2 text-[12px] text-right tabular-nums font-semibold text-slate-700 border-r border-b border-amber-200 bg-blue-50/20"
+                    className="px-1 py-1.5 text-[12px] text-right tabular-nums font-semibold text-slate-700 border-r border-b border-amber-200 bg-blue-50/20"
                     style={{ width: 72 }}
                   >
                     {MASK_MONEY ? '•••' : moneyTy3(gs.q14M)}
                   </td>
                   <td
-                    className="px-2 py-2 text-[12px] text-right tabular-nums font-semibold text-slate-700 border-r border-b border-amber-200 bg-blue-50/20"
+                    className="px-1 py-1.5 text-[12px] text-right tabular-nums font-semibold text-slate-700 border-r border-b border-amber-200 bg-blue-50/20"
                     style={{ width: 80 }}
                   >
                     {MASK_MONEY ? '•••' : moneyTy3(gs.qMainM)}
                   </td>
                   <td
-                    className="px-2 py-2 text-[12px] text-right tabular-nums font-semibold text-slate-700 border-r border-b border-amber-200 bg-blue-50/20"
+                    className="px-1 py-1.5 text-[12px] text-right tabular-nums font-semibold text-slate-700 border-r border-b border-amber-200 bg-blue-50/20"
                     style={{ width: 72 }}
                   >
                     {MASK_MONEY ? '•••' : moneyTy3(gs.qAddM)}
                   </td>
                   <td
-                    className="px-2 py-2 text-[12px] text-right tabular-nums font-bold text-slate-800 border-r border-b border-amber-200 bg-amber-50/80"
+                    className="px-1 py-1.5 text-[12px] text-right tabular-nums font-bold text-slate-800 border-r border-b border-amber-200 bg-amber-50/80"
                     style={{ width: 90 }}
                   >
                     {MASK_MONEY ? '•••' : moneyTy3(gs.totalQuotaM)}
                   </td>
                   <td
-                    className="px-2 py-2 text-[12px] text-right tabular-nums font-semibold text-slate-700 border-r border-b border-amber-200 bg-orange-50/40"
+                    className="px-1 py-1.5 text-[12px] text-right tabular-nums font-semibold text-slate-700 border-r border-b border-amber-200 bg-orange-50/40"
                     style={{ width: 90 }}
                   >
                     {MASK_MONEY ? '•••' : moneyTy3(gs.ytdM)}
                   </td>
                   <td
-                    className="px-2 py-2 text-[12px] text-right tabular-nums font-semibold text-slate-700 border-r border-b border-amber-200"
+                    className="px-1 py-1.5 text-[12px] text-right tabular-nums font-semibold text-slate-700 border-r border-b border-amber-200"
                     style={{ width: 110 }}
                   >
                     {MASK_MONEY ? '•••' : moneyTy3(gs.quotaAvailM)}
                   </td>
-                  {showBasePlan
-                    ? gs.mDtBase.map((v, i) => (
-                        <td
-                          key={'tb' + i}
-                          className="px-1 py-2 text-[11px] text-right tabular-nums text-slate-700 font-semibold border-r border-b border-amber-200 bg-amber-50/40"
-                          style={{ width: 58 }}
-                        >
-                          {moneyTy3(v)}
-                        </td>
-                      ))
-                    : [
-                        <td
-                          key="tb-col"
-                          className="border-r border-b border-amber-200"
-                        />,
-                      ]}
+                  {gs.mDtUpd.map((v, i) => (
+                    <td
+                      key={'tu' + i}
+                      className={`px-1 py-1.5 text-[11.5px] text-right tabular-nums font-semibold border-r border-b border-amber-200 ${MONTHS[i] < CURRENT_MONTH ? 'text-teal-800 bg-teal-50/60' : MONTHS[i] === CURRENT_MONTH ? 'text-blue-800 bg-blue-100/60' : 'text-blue-700 bg-blue-50/40'}`}
+                      style={{ width: 58 }}
+                    >
+                      {moneyTy3(v)}
+                      {showBasePlan && <div className="text-[11px] font-normal text-slate-500">{moneyTy3(gs.mDtBase[i])}</div>}
+                    </td>
+                  ))}
                   <td
-                    className="px-2 py-2 text-[12px] text-right tabular-nums font-bold text-slate-800 border-r border-b border-amber-200 bg-amber-50/80"
+                    className="px-1 py-1.5 text-[12px] text-right tabular-nums font-bold text-slate-800 border-r border-b border-amber-200 bg-amber-50/80"
                     style={{ width: 100 }}
                   >
                     {moneyTy3(gs.dt)}
                   </td>
-                  {gs.mDtUpd.map((v, i) => (
-                    <td
-                      key={'tu' + i}
-                      className={`px-1 py-2 text-[11px] text-right tabular-nums font-semibold border-r border-b border-amber-200 ${MONTHS[i] < CURRENT_MONTH ? 'text-teal-800 bg-teal-50/60' : MONTHS[i] === CURRENT_MONTH ? 'text-blue-800 bg-blue-100/60' : 'text-blue-700 bg-blue-50/40'}`}
-                      style={{ width: 58 }}
-                    >
-                      {moneyTy3(v)}
-                    </td>
-                  ))}
                   <td
-                    className="px-2 py-2 text-[12px] text-right tabular-nums font-bold text-blue-900 border-r border-b border-amber-200 bg-blue-50/60"
+                    className="px-1 py-1.5 text-[12px] text-right tabular-nums font-bold text-blue-900 border-r border-b border-amber-200 bg-blue-50/60"
                     style={{ width: 100 }}
                   >
                     {moneyTy3(gs.dtUpd)}
                   </td>
                   <td
-                    className={`px-2 py-2 text-[12px] text-right tabular-nums font-bold border-b border-amber-200 ${gs.chenh > 0 ? 'text-emerald-700 bg-emerald-50/60' : gs.chenh < 0 ? 'text-red-600 bg-red-50/60' : 'text-slate-400 bg-amber-50/40'}`}
+                    className={`px-1 py-1.5 text-[12px] text-right tabular-nums font-bold border-b border-amber-200 ${gs.chenh > 0 ? 'text-emerald-700 bg-emerald-50/60' : gs.chenh < 0 ? 'text-red-600 bg-red-50/60' : 'text-slate-400 bg-amber-50/40'}`}
                     style={{ width: 110 }}
                   >
                     {gs.chenh === 0
@@ -1132,6 +1013,7 @@ export const ProductGroupSection = React.memo(function ProductGroupSection({
                       canEditBasePlan={canEditBasePlan}
                       onDeleteProduct={onDeleteProduct}
                       showBasePlan={showBasePlan}
+                      codeW={codeW}
                       productCode={p._code}
                       conflicts={conflicts}
                       onResolveConflict={onResolveConflict}

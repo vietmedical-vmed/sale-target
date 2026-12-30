@@ -10,6 +10,7 @@ export const EditableCell = React.memo(function EditableCell({
   width = 64,
   type = 'int',
   bg = '',
+  nho = false,
 }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
@@ -26,10 +27,11 @@ export const EditableCell = React.memo(function EditableCell({
   else if (type === 'price') display = fmtM(value);
   else display = value ? fmtInt(value) : '·';
 
+  const co = nho ? 'px-1.5 pb-1 text-[11px]' : 'px-1.5 py-1.5 text-[12px]';
   if (locked) {
     return (
       <td
-        className={`px-1.5 py-1.5 text-[12px] text-right tabular-nums border-r border-b border-slate-100 bg-slate-100/70 text-slate-400 cursor-not-allowed select-none ${bg}`}
+        className={`${co} text-right tabular-nums border-r border-b border-slate-100 bg-slate-100/70 text-slate-600 cursor-not-allowed select-none ${bg}`}
         style={{
           width,
           minWidth: width,
@@ -92,7 +94,7 @@ export const EditableCell = React.memo(function EditableCell({
         setDraft(value == null ? '' : value);
         setEditing(true);
       }}
-      className={`px-1.5 py-1.5 text-[12px] tabular-nums cursor-text border-r border-b border-slate-100 ${type === 'text' ? 'text-left' : 'text-right'} ${pending ? 'bg-amber-50 text-amber-900 font-semibold' : value ? 'text-slate-900 hover:bg-emerald-50/50' : 'text-slate-300 hover:bg-emerald-50/30'} ${bg}`}
+      className={`${co} tabular-nums cursor-text border-r border-b border-slate-100 ${type === 'text' ? 'text-left' : 'text-right'} ${pending ? '!bg-amber-100 text-amber-900 font-semibold' : value ? `${nho ? 'text-slate-600' : 'text-slate-900'} hover:bg-emerald-50/50` : 'text-slate-300 hover:bg-emerald-50/30'} ${bg}`}
       style={{
         width,
         minWidth: width,
@@ -107,7 +109,7 @@ export const EditableCell = React.memo(function EditableCell({
   );
 });
 
-export const PriceCell = React.memo(function PriceCell({ value, pending, onCommit, locked, width = 85 }) {
+export const PriceCell = React.memo(function PriceCell({ value, pending, onCommit, locked, width = 85, rowSpan }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
   const [invalid, setInvalid] = useState(false);
@@ -123,6 +125,7 @@ export const PriceCell = React.memo(function PriceCell({ value, pending, onCommi
   if (locked) {
     return (
       <td
+        rowSpan={rowSpan}
         className={`${base} text-slate-400 select-none`}
         style={{ width, minWidth: width }}
       >
@@ -133,6 +136,7 @@ export const PriceCell = React.memo(function PriceCell({ value, pending, onCommi
   if (MASK_MONEY) {
     return (
       <td
+        rowSpan={rowSpan}
         className={`${base} text-slate-400 cursor-not-allowed select-none`}
         style={{ width, minWidth: width }}
         title='Bấm "Hiện DT" để sửa đơn giá'
@@ -158,6 +162,7 @@ export const PriceCell = React.memo(function PriceCell({ value, pending, onCommi
     };
     return (
       <td
+        rowSpan={rowSpan}
         className="p-0 border-r border-b border-slate-100"
         style={{ width, minWidth: width }}
       >
@@ -186,6 +191,7 @@ export const PriceCell = React.memo(function PriceCell({ value, pending, onCommi
   }
   return (
     <td
+      rowSpan={rowSpan}
       onClick={() => {
         setDraft(value ? String(value / 1e6) : '');
         setEditing(true);

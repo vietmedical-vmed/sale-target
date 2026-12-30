@@ -91,10 +91,10 @@ export function DetailScrollBox({ children, scrollRef }) {
       const hasOverflow = box.scrollWidth > box.clientWidth;
       const custEl = box.querySelector('.sticky-cust');
       const custH = custEl
-        ? Math.ceil(custEl.getBoundingClientRect().height)
+        ? Math.floor(custEl.getBoundingClientRect().height)
         : 0;
       const grpEl = box.querySelector('.sticky-grp');
-      const grpH = grpEl ? Math.ceil(grpEl.getBoundingClientRect().height) : 0;
+      const grpH = grpEl ? Math.floor(grpEl.getBoundingClientRect().height) : 0;
       leftPad = parseInt(getComputedStyle(box).paddingLeft) || 0;
       const inner = box.querySelector('.detail-inner');
       rightPad = inner
@@ -112,6 +112,8 @@ export function DetailScrollBox({ children, scrollRef }) {
         stickyIndent = leftPad;
       }
       const vw = box.clientWidth - stickyIndent - rightPad;
+      const labEl = box.querySelector('.sticky-lab');
+      box.style.setProperty('--detail-lab-h', (labEl ? Math.floor(labEl.getBoundingClientRect().height) - 1 : 0) + 'px');
       box.style.setProperty('--detail-cust-h', custH + 'px');
       box.style.setProperty('--detail-grp-h', grpH + 'px');
       box.style.setProperty('--detail-vw', vw + 'px');
@@ -130,7 +132,7 @@ export function DetailScrollBox({ children, scrollRef }) {
           '.sticky-cust, .sticky-grp, .meta-sticky-l, .fake-scrollbar-wrap',
         ),
       );
-      teamEls = Array.from(box.querySelectorAll('.sticky-team'));
+      teamEls = Array.from(box.querySelectorAll('.sticky-team, .sticky-lab'));
       const w = box.clientWidth - stickyIndent - rightPad + 'px';
       pinEls.forEach((el) => {
         el.style.width = w;
