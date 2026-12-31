@@ -148,7 +148,8 @@ export function dotsThauCu(dots, quotas) {
 
 // Ô tháng + hiệu lực của MỘT đợt (hoặc đợt đang thêm). Chỉ lưu khi cả hai hợp lệ;
 // thiếu ô nào thì viền đỏ và chưa gửi lên. gon = bỏ chữ "Tháng thầu" / "Hiệu lực", ô hẹp hơn.
-export function DotEditor({ thang, thoiGian, locked, onSave, autoFocus, curMonth, coHd = false, hdTag = null, gon = false }) {
+// cu = đợt thầu cũ: hạn không cộng 3 tháng dù chưa liên kết HĐ, giống quotaHetHanChuaBan.
+export function DotEditor({ thang, thoiGian, locked, onSave, autoFocus, curMonth, coHd = false, cu = false, hdTag = null, gon = false }) {
   const [m, setM] = useState(thang || '');
   const [hl, setHl] = useState(thoiGian == null || thoiGian === '' ? '' : String(Number(thoiGian)));
   useEffect(() => {
@@ -165,8 +166,9 @@ export function DotEditor({ thang, thoiGian, locked, onSave, autoFocus, curMonth
     if (mv === (thang || '') && Number(hl) === Number(thoiGian)) return;
     onSave(mv, Number(hl));
   };
-  const het = hetHanDot(m.trim(), hl, coHd);
-  const tt = mOk && hlOk ? trangThaiDot(m.trim(), hl, curMonth, undefined, coHd) : null;
+  const khongCong3 = coHd || cu;
+  const het = hetHanDot(m.trim(), hl, khongCong3);
+  const tt = mOk && hlOk ? trangThaiDot(m.trim(), hl, curMonth, undefined, khongCong3) : null;
   const o = (ok) =>
     `text-[12px] ${gon ? 'px-1.5 py-0.5' : 'px-2 py-1'} rounded-md border outline-none ${ok ? 'border-slate-200 bg-white focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100' : 'border-red-400 bg-red-50'}`;
   const keyDown = (e) => {
@@ -198,7 +200,9 @@ export function DotEditor({ thang, thoiGian, locked, onSave, autoFocus, curMonth
         title={
           coHd
             ? 'Số tháng hiệu lực của thầu (bắt buộc). Đợt đã liên kết hợp đồng: hết hạn = tháng thầu + hiệu lực − 1'
-            : 'Số tháng hiệu lực của thầu, ví dụ 12, 18, 24 (bắt buộc). Chưa liên kết hợp đồng: hết hạn = tháng thầu + 3 tháng + hiệu lực − 1'
+            : cu
+              ? 'Số tháng hiệu lực của thầu (bắt buộc). Thầu cũ: hết hạn = tháng thầu + hiệu lực − 1. Quá hạn thì phần chưa bán không còn tính on hand'
+              : 'Số tháng hiệu lực của thầu, ví dụ 12, 18, 24 (bắt buộc). Chưa liên kết hợp đồng: hết hạn = tháng thầu + 3 tháng + hiệu lực − 1'
         }
         className={`${gon ? 'w-[34px]' : 'w-[46px]'} text-right ${o(hlOk)}`}
       />
@@ -209,7 +213,9 @@ export function DotEditor({ thang, thoiGian, locked, onSave, autoFocus, curMonth
           title={
             coHd
               ? 'Đã liên kết hợp đồng: tháng cuối còn hiệu lực = tháng thầu + số tháng hiệu lực − 1'
-              : 'Chưa liên kết hợp đồng: tháng cuối còn hiệu lực = tháng thầu + 3 tháng + số tháng hiệu lực − 1'
+              : cu
+                ? 'Thầu cũ: tháng cuối còn hiệu lực = tháng thầu + số tháng hiệu lực − 1'
+                : 'Chưa liên kết hợp đồng: tháng cuối còn hiệu lực = tháng thầu + 3 tháng + số tháng hiệu lực − 1'
           }
         >
           (đã hết hiệu lực từ sau {het})
@@ -278,6 +284,7 @@ export function DotThauPanel({ fy, ps, custId, grp, locked, onThemDot }) {
         thang={d.thang || ''}
         thoiGian={d.thoiGian ?? ''}
         coHd={!!d.coHd}
+        cu={d.loai === 'cu'}
         hdTag={d.coHd ? tagDot(d, '', trungHd) : null}
         locked={khoa}
         curMonth={CURRENT_MONTH}
@@ -290,7 +297,8 @@ export function DotThauPanel({ fy, ps, custId, grp, locked, onThemDot }) {
   const chinh = cua('chinh');
   const bs = cua('bo_sung');
   // Thầu cũ: mỗi HĐ ký trước năm 1 đợt + đợt chưa khớp HĐ (tháng / hiệu lực trống). Tháng /
-  // hiệu lực không đổi on hand (tính đủ); định mức thì đợt đã khớp HĐ lấy phần hiệu lực còn lại. Đợt có quota mà chưa có
+  // hiệu lực quyết định hạn: quá hạn thì phần chưa bán ra khỏi on hand và định mức; thiếu thì
+  // tính đủ. Định mức của đợt đã khớp HĐ lấy phần hiệu lực còn lại. Đợt có quota mà chưa có
   // dòng đợt (quota mới nhập, chưa qua lần tự điền đêm) vẫn hiện để điền.
   const dotsCu = dotsThauCu(all, ctx.quotasByGroup?.get(grpKey(fy, ps, custId, grp)));
   const isAdmin = !!ctx.isAdmin;
@@ -511,7 +519,7 @@ export function QuotaThauModal({
         coQuota: !!d.coQuota,
       };
       if (d.loai === 'cu' && !d.moi) {
-        // Quota thầu cũ luôn tính đủ: nhập được dù đợt chưa có tháng / hiệu lực.
+        // Quota thầu cũ nhập được dù đợt chưa có tháng / hiệu lực (khi đó tính đủ, không hết hạn).
         c.du = true;
         // Hạn thầu cũ luôn = tháng thầu + hiệu lực − 1, giống tyLeDinhMucCu.
         c.het = hetHanDot(d.thang, d.thoiGian, true);

@@ -40,7 +40,7 @@ import { DiaBanView } from './components/DiaBanView.jsx';
 import { giaoThoiGian } from './lib/diaBan.js';
 import { TabBtn, OopReasonButton, FixBoVatTuModal, OopDetailModal, DmpsForm, StatCard } from './components/SupportComponents.jsx';
 import { QuotaThauCtx, grpKey, prodKey } from './components/QuotaThau.jsx';
-import { ganQuotaTheoDot, buKhaDungBvTu } from './lib/quota.js';
+import { ganQuotaTheoDot, buKhaDungBvTu, onHandTungDong } from './lib/quota.js';
 import { pickUnknown, pickKnownDeleted } from './lib/sync.js';
 import { exportQuotaThau, exportChiTietKeHoach } from './lib/excel.js';
 import { dbCustKey, diaBanErrMsg } from './components/DiaBanView.jsx';
@@ -662,20 +662,22 @@ function AppInner({ initialAuth, onLogin }) {
     return () => clearTimeout(id);
   }, [notice]);
 
-  // Xuất quota thầu gộp quota_thau + cột cũ sale_target, toàn bộ BU (tạm chỉ admin).
+  // Xuất quota thầu toàn bộ BU (tạm chỉ admin). On hand từng dòng tính ở đây từ dữ liệu đang
+  // tải, cùng công thức với màn tổng hợp; đang xem TEST thì chỉ có dữ liệu BU test.
   const [quotaXuatBusy, setQuotaXuatBusy] = useState(false);
   const xuatQuotaThau = useCallback(async () => {
     setQuotaXuatBusy(true);
     setError('');
     try {
       const r = await api('exportQuotaThau');
-      await exportQuotaThau(r.rows || []);
+      await exportQuotaThau(r.rows || [], onHandTungDong(rows, dots, quotas, CURRENT_MONTH));
+      if (loadScope === 'test') setNotice('Đang xem TEST: cột on hand / hết hạn trong file chỉ có số cho BU test.');
     } catch (e) {
       setError('Xuất quota thầu thất bại: ' + e.message);
     } finally {
       setQuotaXuatBusy(false);
     }
-  }, []);
+  }, [rows, dots, quotas, loadScope]);
 
   // Gắn lại liên kết quota ↔ hợp đồng cho các khoá KH × SP đã khớp (admin). Cron 01:30
   // hằng đêm cũng chạy; nút dùng khi vừa sửa quota / danh mục / hợp đồng muốn thấy ngay.

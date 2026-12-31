@@ -80,10 +80,10 @@ export function isKhUpdateLocked(mo) {
   return mo < thangNay || (mo === thangNay && Number(homNay.slice(8, 10)) > DEADLINE_DAY);
 }
 
-// Quota hết hiệu lực (quá tháng thầu + 3 + hiệu lực − 1): luôn KHÔNG tính vào on hand /
+// Quota hết hạn mà chưa bán (lib/quota.js, quotaHetHanChuaBan): luôn KHÔNG tính vào on hand /
 // tổng quota / khả dụng. Cờ này chỉ quyết định có HIỆN riêng phần đó (cột "Hết HL",
-// nhãn "hết HL") hay ẩn đi. Tạm ẩn (15/10) vì gây hoang mang cho user.
-export const HIEN_HET_HIEU_LUC = false;
+// nhãn "hết HL") hay ẩn đi. Ẩn từ 15/10, user cho hiện lại 31/12.
+export const HIEN_HET_HIEU_LUC = true;
 
 export const NO_MSET = '(Không phân loại)';
 export const TOK_KEY = 'sp_tok';

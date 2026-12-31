@@ -11,6 +11,7 @@ const prodKey = (fy, ps, custId, grp, mset, prod) =>
 //     24 tháng → 2028-05) — 3 tháng chờ ký hợp đồng;
 //   đợt ĐÃ liên kết HĐ (coHd, app_sale.v_dot_lien_ket_hop_dong): tháng thầu + hiệu lực − 1,
 //     đúng hiệu lực theo hợp đồng (user chốt 23/11).
+// Thầu cũ luôn không cộng 3 tháng, kể cả đợt chưa khớp HĐ (gọi với coHd = true).
 export const THANG_CONG_THEM_HIEU_LUC = 3;
 const congThem = (coHd) => (coHd ? 0 : THANG_CONG_THEM_HIEU_LUC);
 export function hetHanDot(thang, hieuLuc, coHd = false) {
@@ -92,8 +93,9 @@ export function banTheoThang(rows, price) {
 // Quota HẾT HẠN TRONG NĂM mà CHƯA BÁN (chốt 07/12): đợt hết hạn giữa năm vẫn tính on hand
 // (TH YTD đã gồm phần bán theo đợt đó), nhưng phần chưa bán thì không còn bán được nữa.
 // Cách tính cho 1 sản phẩm × mức giá (list = các dòng quota của khoá đó):
-//   - Đợt tham gia: thầu cũ (hiệu lực từ đầu năm; hết hạn theo HĐ nếu đợt đã khớp HĐ, chưa
-//     khớp thì coi như không hết hạn) và đợt chính / BS đang 'on'.
+//   - Đợt tham gia: thầu cũ (hiệu lực từ đầu năm; hết hạn = tháng thầu + hiệu lực − 1, kể cả
+//     đợt chưa khớp HĐ mà đã ghi tháng / hiệu lực — chốt 31/12; thiếu tháng / hiệu lực thì coi
+//     như không hết hạn) và đợt chính / BS đang 'on'.
 //   - Thực hiện từng tháng (tới tháng hiện tại) chia cho các đợt còn hiệu lực ở tháng đó,
 //     đợt hết hạn sớm nhất nhận trước, mỗi đợt nhận tối đa sức chứa của nó.
 //   - Đợt hết hạn trước tháng hiện tại: phần chưa nhận được là quota mất.
@@ -110,7 +112,7 @@ export function quotaHetHanChuaBan(list, dotInfo, ban, curMonth, fyStart = MONTH
     let tu, het, cap = n;
     if (q.loai === 'cu') {
       tu = fyStart;
-      het = d && d.coHd ? hetHanDot(d.thang, d.thoiGian, true) : '';
+      het = d ? hetHanDot(d.thang, d.thoiGian, true) : '';
     } else {
       if (!d || trangThaiDot(d.thang, d.thoiGian, curMonth, fyStart, d.coHd) !== 'on') continue;
       tu = d.thang;
@@ -144,6 +146,32 @@ export function quotaHetHanChuaBan(list, dotInfo, ban, curMonth, fyStart = MONTH
   return out;
 }
 
+const khoaCua = (x) => `${prodKey(x.fy, x.ps, x.custId, x.grp, x.mset, x.prod)}|${Number(x.price) || 0}`;
+// Gom đợt theo nhóm, quota và dòng kế hoạch theo khoá sản phẩm × mức giá.
+function gomTheoKhoa(rows, dots, quotas) {
+  const dotTheoNhom = new Map(); // grpKey → Map(`loai|dot` → đợt)
+  for (const d of dots || []) {
+    const k = grpKey(d.fy, d.ps, d.custId, d.grp);
+    if (!dotTheoNhom.has(k)) dotTheoNhom.set(k, new Map());
+    dotTheoNhom.get(k).set(`${d.loai}|${d.dot}`, d);
+  }
+  const quotaTheoKhoa = new Map(); // prodKey|giá → [quota]
+  for (const q of quotas || []) {
+    const k = khoaCua(q);
+    if (!quotaTheoKhoa.has(k)) quotaTheoKhoa.set(k, []);
+    quotaTheoKhoa.get(k).push(q);
+  }
+  const dongTheoKhoa = new Map(); // prodKey|giá → [dòng kế hoạch], để chia thực hiện cho đợt hết hạn
+  for (const r of rows) {
+    if (r._oop) continue;
+    const k = khoaCua(r);
+    if (!quotaTheoKhoa.has(k)) continue;
+    if (!dongTheoKhoa.has(k)) dongTheoKhoa.set(k, []);
+    dongTheoKhoa.get(k).push(r);
+  }
+  return { dotTheoNhom, quotaTheoKhoa, dongTheoKhoa };
+}
+
 // Gắn quota on-hand / upcoming (số lượng) vào từng dòng cho 2 màn tổng hợp:
 // r._qOnHand, r._qUp, r._qHet (hết hiệu lực trước năm tài chính, hoặc hết hạn trong năm mà chưa
 // bán — quotaHetHanChuaBan; không vào tổng). Cộng mọi dòng của
@@ -159,27 +187,7 @@ export function quotaHetHanChuaBan(list, dotInfo, ban, curMonth, fyStart = MONTH
 // 1 dòng đại diện của đúng mức giá đó (giống lưới chi tiết); quota ở mức giá không
 // còn trên kế hoạch thì bỏ qua, như lưới.
 export function ganQuotaTheoDot(rows, dots, quotas, curMonth) {
-  const dotTheoNhom = new Map(); // grpKey → Map(`loai|dot` → đợt)
-  for (const d of dots || []) {
-    const k = grpKey(d.fy, d.ps, d.custId, d.grp);
-    if (!dotTheoNhom.has(k)) dotTheoNhom.set(k, new Map());
-    dotTheoNhom.get(k).set(`${d.loai}|${d.dot}`, d);
-  }
-  const khoaCua = (x) => `${prodKey(x.fy, x.ps, x.custId, x.grp, x.mset, x.prod)}|${Number(x.price) || 0}`;
-  const quotaTheoKhoa = new Map(); // prodKey|giá → [quota]
-  for (const q of quotas || []) {
-    const k = khoaCua(q);
-    if (!quotaTheoKhoa.has(k)) quotaTheoKhoa.set(k, []);
-    quotaTheoKhoa.get(k).push(q);
-  }
-  const dongTheoKhoa = new Map(); // prodKey|giá → [dòng kế hoạch], để chia thực hiện cho đợt hết hạn
-  for (const r of rows) {
-    if (r._oop) continue;
-    const k = khoaCua(r);
-    if (!quotaTheoKhoa.has(k)) continue;
-    if (!dongTheoKhoa.has(k)) dongTheoKhoa.set(k, []);
-    dongTheoKhoa.get(k).push(r);
-  }
+  const { dotTheoNhom, quotaTheoKhoa, dongTheoKhoa } = gomTheoKhoa(rows, dots, quotas);
   const quotaTheoGia = new Map(); // prodKey|giá → { onHand, up, het, dinhMuc, cu }
   for (const [k, list] of quotaTheoKhoa) {
     const q0 = list[0];
@@ -221,6 +229,32 @@ export function ganQuotaTheoDot(rows, dots, quotas, curMonth) {
     daGan.add(k);
     return { ...r, _qOnHand: q.onHand, _qUp: q.up, _qHet: q.het, _qDinhMuc: q.dinhMuc, _qCu: q.cu, _hasQuota: true };
   });
+}
+
+// On hand / hết hạn chưa bán của TỪNG dòng quota (sản phẩm × mức giá × loại × đợt), cho file
+// xuất quota thầu. Cộng onHand của mọi dòng ra đúng on hand của màn tổng hợp: quota ở mức giá
+// không còn trên kế hoạch thì không có trong Map, như ganQuotaTheoDot bỏ qua.
+// Trả Map(khoaDongQuota → { onHand, het }).
+export const khoaDongQuota = (q) => `${khoaCua(q)}|${q.loai}|${q.dot}`;
+export function onHandTungDong(rows, dots, quotas, curMonth) {
+  const trongNam = (rows || []).filter((r) => MONTHS.includes(r.mo));
+  const { dotTheoNhom, quotaTheoKhoa, dongTheoKhoa } = gomTheoKhoa(trongNam, dots, quotas);
+  const out = new Map();
+  for (const [k, list] of quotaTheoKhoa) {
+    const dong = dongTheoKhoa.get(k);
+    if (!dong) continue;
+    const q0 = list[0];
+    const info = dotTheoNhom.get(grpKey(q0.fy, q0.ps, q0.custId, q0.grp)) || new Map();
+    const mat = quotaHetHanChuaBan(list, info, banTheoThang(dong, q0.price), curMonth);
+    for (const q of list) {
+      const n = Number(q.qty) || 0;
+      const d = info.get(`${q.loai}|${q.dot}`);
+      const tt = q.loai === 'cu' ? 'on' : d ? trangThaiDot(d.thang, d.thoiGian, curMonth, undefined, d.coHd) : 'up';
+      const m = mat.get(q)?.onHand || 0;
+      out.set(khoaDongQuota(q), { onHand: tt === 'on' ? n - m : 0, het: tt === 'het' ? n : m });
+    }
+  }
+  return out;
 }
 
 // Bệnh viện tư không cần thầu nên bán vượt quota là bình thường: khả dụng âm của họ

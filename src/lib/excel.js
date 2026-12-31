@@ -1,5 +1,5 @@
 import { MONTHS, MONTH_LABELS, CURRENT_MONTH, getCurIdx, HIEN_HET_HIEU_LUC, NHAN_KD_DM, NO_MSET, isYtdMonth, duKienThang } from '../config/constants.js';
-import { quotaSanPham, banTheoThang } from './quota.js';
+import { quotaSanPham, banTheoThang, khoaDongQuota } from './quota.js';
 
 let _XLSX = null;
 export async function loadXLSX() {
@@ -363,34 +363,44 @@ function _buildProdSheet(XLSX, wb, data, mode, base) {
   XLSX.utils.book_append_sheet(wb, ws, isSL ? 'Theo SP (SL)' : 'Theo SP (Tien)');
 }
 
-// Quota thầu gộp 2 nguồn (view app_sale.v_quota_thau_xuat) — tạm chỉ admin.
-export async function exportQuotaThau(rows) {
+// Quota thầu (view app_sale.v_quota_thau_xuat) — tạm chỉ admin.
+// onHand: Map từ onHandTungDong. Dòng không có trong Map (BU test, chờ duyệt, giá không còn trên
+// kế hoạch) để trống 2 cột on hand / hết hạn, vì màn hình cũng không tính.
+export async function exportQuotaThau(rows, onHand) {
   const XLSX = await loadXLSX();
   const LOAI = { cu: 'Thầu cũ', chinh: 'Thầu chính', bo_sung: 'Thầu bổ sung' };
   const H = [
     'Năm TC', 'BU', 'Miền', 'PS', 'Mã KH', 'Khách hàng', 'Nhóm SP', 'Bộ vật tư',
     'Sản phẩm', 'Đơn giá', 'Loại thầu', 'Đợt', 'Tháng thầu', 'Hiệu lực (tháng)', 'Hết hạn', 'SL quota',
-    'Thành tiền', 'Trạng thái', 'Nguồn', 'Cảnh báo',
+    'Thành tiền', 'Trạng thái', 'SL on hand', 'Tiền on hand', 'SL hết hạn chưa bán', 'Tiền hết hạn chưa bán',
+    'Nguồn', 'Cảnh báo',
   ];
   const num = (v) => (v === null || v === undefined || v === '' ? '' : Number(v));
   const aoa = [H].concat(
-    rows.map((r) => [
-      r.nam_tai_chinh, r.bu, r.mien, r.ps, r.ma_khach_hang, r.khach_hang,
-      r.nhom_san_pham, r.bo_vat_tu, r.san_pham, num(r.don_gia),
-      LOAI[r.loai] || r.loai, num(r.dot), r.thang_thau || '', num(r.hieu_luc), r.het_han || '', num(r.so_luong),
-      num(r.thanh_tien), r.trang_thai, r.nguon, r.canh_bao || '',
-    ]),
+    rows.map((r) => {
+      const oh = onHand?.get(khoaDongQuota({
+        fy: r.nam_tai_chinh, ps: r.ps, custId: r.ma_khach_hang, grp: r.nhom_san_pham, mset: r.bo_vat_tu,
+        prod: r.san_pham, price: r.don_gia, loai: r.loai, dot: r.dot,
+      }));
+      const gia = Number(r.don_gia) || 0;
+      return [
+        r.nam_tai_chinh, r.bu, r.mien, r.ps, r.ma_khach_hang, r.khach_hang,
+        r.nhom_san_pham, r.bo_vat_tu, r.san_pham, num(r.don_gia),
+        LOAI[r.loai] || r.loai, num(r.dot), r.thang_thau || '', num(r.hieu_luc), r.het_han || '', num(r.so_luong),
+        num(r.thanh_tien), r.trang_thai,
+        ...(oh ? [oh.onHand, oh.onHand * gia, oh.het, oh.het * gia] : ['', '', '', '']),
+        r.nguon, r.canh_bao || '',
+      ];
+    }),
   );
   const ws = XLSX.utils.aoa_to_sheet(aoa);
-  ws['!cols'] = [6, 6, 8, 16, 9, 30, 18, 18, 30, 13, 12, 5, 10, 9, 9, 10, 16, 12, 18, 30].map(
+  ws['!cols'] = [6, 6, 8, 16, 9, 30, 18, 18, 30, 13, 12, 5, 10, 9, 9, 10, 16, 12, 10, 16, 12, 16, 18, 30].map(
     (wch) => ({ wch }),
   );
   ws['!autofilter'] = { ref: `A1:${_ec(aoa.length - 1, H.length - 1)}` };
   ws['!freeze'] = { xSplit: 0, ySplit: 1 };
   for (let r = 1; r < aoa.length; r++) {
-    _fmt(ws, r, 9, '#,##0');
-    _fmt(ws, r, 15, '#,##0');
-    _fmt(ws, r, 16, '#,##0');
+    for (const c of [9, 15, 16, 18, 19, 20, 21]) _fmt(ws, r, c, '#,##0');
   }
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'Quota thầu');

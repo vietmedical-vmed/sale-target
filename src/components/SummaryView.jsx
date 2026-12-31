@@ -934,9 +934,9 @@ export function SummaryView({
             ? 'Target = Target đầu năm (SL kế hoạch gốc), TH = thực hiện, % = TH / Target. Luỹ kế YTD tính đến hết tháng hiện tại. Tốc độ TH YTD = TH YTD / Target cả năm; tốc độ Target YTD = Target YTD / Target cả năm; CL = tốc độ TH − tốc độ Target. Cả năm: % HT = TH YTD / Target đầu năm; Còn lại = Target đầu năm − TH YTD.'
             : 'KH = KH update, TH = thực hiện, % = TH / KH. Luỹ kế YTD tính đến hết tháng hiện tại. Tốc độ TH YTD = TH YTD / KH update cả năm; tốc độ KH YTD = KH YTD / KH update cả năm; CL = tốc độ TH − tốc độ KH.'}{' '}
           Quota: On
-          hand = quota thầu cũ + quota chính / BS đã tới tháng và còn hiệu lực (kể cả
-          đợt hết hạn trong năm tài chính này); Upcoming = chưa tới tháng hoặc đợt chưa
-          đủ tháng / hiệu lực; đợt hết hạn trước năm tài chính không tính; Khả dụng = On
+          hand = quota thầu cũ + quota chính / BS đã tới tháng và còn hiệu lực (đợt đã hết hạn chỉ tính
+          phần đã bán khi còn hạn); Upcoming = chưa tới tháng hoặc đợt chưa
+          đủ tháng / hiệu lực; Hết HL = quota hết hạn mà chưa bán, không vào Tổng quota; Khả dụng = On
           hand − TH YTD; {NHAN_KD_DM} = quota 1.4 + quota chính / BS × số tháng hiệu
           lực (từ tháng thầu + 3) nằm trong năm tài chính / hiệu lực − TH YTD.
         </p>
@@ -1019,7 +1019,7 @@ const BO_COT = {
   baocao: { ten: 'Báo cáo sếp', an: ['ytd', 'ykp', 'q14', 'qup', 'qhet', 'q', 'qth', 'qav', 'qdm', 'dg', 'gt'] },
   quota: {
     ten: 'Quota',
-    an: ['mk', 'ma', 'mp', 'yk', 'ya', 'yp', 'ytd', 'ykp', 'ycl', 'dt', 'dp', 'ch', 'kl', 'qhet', 'dg', 'gt'],
+    an: ['mk', 'ma', 'mp', 'yk', 'ya', 'yp', 'ytd', 'ykp', 'ycl', 'dt', 'dp', 'ch', 'kl', 'dg', 'gt'],
   },
   daydu: { ten: 'Đầy đủ', an: [] },
 };
@@ -1312,7 +1312,7 @@ function SummaryHead() {
         </th>],
         HIEN_HET_HIEU_LUC && ['qhet', <th
           key="qqhet"
-          title="Quota của đợt đã quá tháng hết hiệu lực (tháng thầu + 3 + hiệu lực − 1). Không tính vào Tổng quota / Khả dụng."
+          title="Quota đã hết hạn mà chưa bán. Phần đã bán khi còn hạn vẫn nằm trong On hand. Không tính vào Tổng quota / Khả dụng."
           className={`px-2 py-1 text-right text-[9.5px] font-medium uppercase text-red-600 border-b border-slate-200 bg-teal-50/40 whitespace-nowrap`}
         >
           Hết HL

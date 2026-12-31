@@ -484,6 +484,7 @@ export function KiemTraThauView({
               thang={d.thang}
               thoiGian={d.thoiGian}
               coHd={!!d.coHd}
+              cu={d.loai === 'cu'}
               curMonth={CURRENT_MONTH}
               locked={!canEdit}
               onSave={(thang, thoiGian) => luuDot(d, thang, thoiGian)}
@@ -742,7 +743,7 @@ export function KiemTraThauView({
             <button
               onClick={xuatQuota.onXuat}
               disabled={xuatQuota.busy}
-              title="Xuất quota thầu toàn bộ (đợt thầu mới + cột cũ), kèm On hand / Upcoming và cảnh báo quota lệch kế hoạch"
+              title="Xuất quota thầu toàn bộ, kèm on hand, hết hạn chưa bán từng dòng và cảnh báo quota lệch kế hoạch"
               className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[13px] font-medium text-emerald-700 bg-white border border-emerald-200 rounded-md hover:bg-emerald-50 disabled:opacity-60"
             >
               {xuatQuota.busy ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}

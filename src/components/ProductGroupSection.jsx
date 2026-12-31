@@ -339,7 +339,7 @@ const ProductRow = React.memo(function ProductRow({
           width: 90,
         }}
       >
-        <span title={stats.het ? `Đã trừ ${fmtInt(stats.het)} quota hết hiệu lực` : undefined}>
+        <span title={stats.het ? `Đã trừ ${fmtInt(stats.het)} quota hết hạn chưa bán` : undefined}>
           {fmtInt(stats.totalQuota)}
           {stats.het ? <span className="ml-0.5 text-[10px] text-red-500">*</span> : null}
         </span>

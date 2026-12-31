@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { sanPhamAmQuota, buKhaDungBvTu, tyLeDinhMucDot, tyLeDinhMucCu, ganQuotaTheoDot, hetHanDot, quotaHetHanChuaBan, quotaSanPham, dongNhapQuota, dotKhopHopDong } from "./quota.js";
+import { sanPhamAmQuota, buKhaDungBvTu, tyLeDinhMucDot, tyLeDinhMucCu, ganQuotaTheoDot, hetHanDot, quotaHetHanChuaBan, quotaSanPham, dongNhapQuota, dotKhopHopDong, onHandTungDong, khoaDongQuota } from "./quota.js";
 import { MONTHS } from "../config/constants.js";
 
 const prodKey = (fy, ps, custId, grp, mset, prod) =>
@@ -217,20 +217,28 @@ describe("quotaHetHanChuaBan", () => {
   });
   it("gives sales to the round expiring first", () => {
     const a = { loai: "cu", dot: 1, qty: 10 }; // hết 2026-07
-    const b = { loai: "cu", dot: 2, qty: 10 }; // chưa khớp HĐ: không hết hạn
+    const b = { loai: "cu", dot: 2, qty: 10 }; // không có dòng đợt: không hết hạn
     const dots = info({ loai: "cu", dot: 1, thang: "2025-08", thoiGian: 12, coHd: true });
     const out = quotaHetHanChuaBan([a, b], dots, ban({ "2026-05": 8 }), "2026-11");
     expect(out.get(a).onHand).toBe(2);
     expect(out.has(b)).toBe(false);
   });
-  it("keeps a round that is still valid this month, and unlinked old tenders", () => {
+  it("keeps a round that is still valid this month, and old tenders without dates", () => {
     const a = { loai: "cu", dot: 1, qty: 10 }; // hết 2026-11 = tháng hiện tại
     const b = { loai: "cu", dot: 2, qty: 10 };
     const dots = info(
       { loai: "cu", dot: 1, thang: "2025-12", thoiGian: 12, coHd: true },
-      { loai: "cu", dot: 2, thang: "2025-01", thoiGian: 12, coHd: false },
+      { loai: "cu", dot: 2, thang: "", thoiGian: null, coHd: false },
     );
     expect(quotaHetHanChuaBan([a, b], dots, ban({}), "2026-11").size).toBe(0);
+  });
+  it("expires an unlinked old tender from its own dates, without the 3 extra months", () => {
+    // Chưa khớp HĐ, 2025-09 + 12 tháng → hết 2026-08: bán 4 trong hạn, 5 sau hạn.
+    const q = { loai: "cu", dot: 1, qty: 10 };
+    const dots = info({ loai: "cu", dot: 1, thang: "2025-09", thoiGian: 12, coHd: false });
+    const b = ban({ "2026-08": 4, "2026-09": 5 });
+    expect(quotaHetHanChuaBan([q], dots, b, "2026-08").size).toBe(0);
+    expect(quotaHetHanChuaBan([q], dots, b, "2026-09").get(q)).toEqual({ onHand: 6, dinhMuc: 6 });
   });
   it("caps a new tender that started before the FY at its in-year share", () => {
     // Chính 2025-10, 12 tháng, khớp HĐ: hết 2026-09, trong FY26 6/12 → sức chứa 60 của 120.
@@ -238,6 +246,28 @@ describe("quotaHetHanChuaBan", () => {
     const dots = info({ loai: "chinh", dot: 1, thang: "2025-10", thoiGian: 12, coHd: true });
     const out = quotaHetHanChuaBan([q], dots, ban({ "2026-05": 50 }), "2026-11");
     expect(out.get(q)).toEqual({ onHand: 70, dinhMuc: 10 });
+  });
+});
+
+describe("onHandTungDong", () => {
+  it("splits on hand and expired per quota line and sums to the screen", () => {
+    const k = { fy: "FY26", ps: "PS A", custId: "KH1", grp: "G", mset: "M", prod: "SP1", price: 100 };
+    const dots = [
+      { ...k, loai: "cu", dot: 1, thang: "2025-09", thoiGian: 12, coHd: false },
+      { ...k, loai: "chinh", dot: 1, thang: "2026-05", thoiGian: 12, coHd: true },
+      { ...k, loai: "chinh", dot: 2, thang: "2027-01", thoiGian: 12, coHd: false },
+    ];
+    const q = (loai, dot, qty, price = 100) => ({ ...k, loai, dot, qty, price });
+    const quotas = [q("cu", 1, 10), q("chinh", 1, 20), q("chinh", 2, 30), q("chinh", 1, 5, 999)];
+    const rows = [{ ...k, mo: "2026-06", act: 4 }, { ...k, mo: "2026-10", act: 6 }];
+    const m = onHandTungDong(rows, dots, quotas, "2026-11");
+    expect(m.get(khoaDongQuota(quotas[0]))).toEqual({ onHand: 4, het: 6 });
+    expect(m.get(khoaDongQuota(quotas[1]))).toEqual({ onHand: 20, het: 0 });
+    expect(m.get(khoaDongQuota(quotas[2]))).toEqual({ onHand: 0, het: 0 });
+    expect(m.has(khoaDongQuota(quotas[3]))).toBe(false); // giá không còn trên kế hoạch
+    const man = ganQuotaTheoDot(rows, dots, quotas, "2026-11")[0];
+    const cong = [...m.values()].reduce((a, x) => [a[0] + x.onHand, a[1] + x.het], [0, 0]);
+    expect(cong).toEqual([man._qOnHand, man._qHet]);
   });
 });
 
@@ -263,7 +293,9 @@ describe("expired unsold quota in screens", () => {
     const q = quotaSanPham(dotsByGroup, quotasByProduct, rows[0], "M", "SP1", "2026-11", ban);
     expect(q.onHand).toBe(7);
     expect(q.mat).toBe(3);
-    expect(q.cu).toBe(7);
+    // Cột thầu cũ giữ số đã nhập; phần hết hạn chưa bán nằm ở het (tổng quota = cu + chinh + bs - het).
+    expect(q.cu).toBe(10);
+    expect(q.het).toBe(3);
     expect(quotaSanPham(dotsByGroup, quotasByProduct, rows[0], "M", "SP1", "2026-11").onHand).toBe(10);
   });
   it("quotaSanPham.dinhMuc matches ganQuotaTheoDot._qDinhMuc", () => {
